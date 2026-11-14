@@ -169,9 +169,15 @@ class MultiAgentSOCEngine:
                 "findings_count": len(res.get("findings", []))
             })
 
-        # 4. Correlation Agent if findings were produced or event is HIGH/CRITICAL
+        # 4. Correlation Agent: only run when there are multiple related recent events.
+        # A single isolated event must NOT create a correlated incident.
+        # We require at least 2 distinct events in the shared_context before invoking correlation.
+        context_events = shared_context.get("events", [])
+        distinct_event_ids = {e.event_id for e in context_events if e.event_id}
+        has_enough_events = len(distinct_event_ids) >= 2
         has_threat = (findings and len(findings) > 0) or event.severity in ["HIGH", "CRITICAL"]
-        if has_threat:
+
+        if has_threat and has_enough_events:
             corr_agent = CorrelationAgent(self.db)
             corr_res = corr_agent.execute(shared_context)
             agent_results.append(corr_res)
