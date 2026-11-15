@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -158,14 +159,25 @@ class SimulationService:
         ]
 
     async def _ssh_output(self, command: List[str], timeout: float = 10):
-        proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            return proc.returncode, stdout.decode(), stderr.decode()
-        finally:
-            if proc.returncode is None:
-                proc.kill()
-                await proc.wait()
+            proc = await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+                return proc.returncode, stdout.decode(errors="replace"), stderr.decode(errors="replace")
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+        except NotImplementedError:
+            def _sync_run():
+                try:
+                    res = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+                    return res.returncode, res.stdout, res.stderr
+                except subprocess.TimeoutExpired:
+                    return -1, "", f"Timeout after {timeout}s"
+                except Exception as e:
+                    return -1, "", str(e)
+            return await asyncio.to_thread(_sync_run)
 
     async def check_connectivity(self) -> SimulationConnectivityStatus:
         # One SSH connection per VM, checked concurrently. Probe the actual HTTP route.
