@@ -76,6 +76,7 @@ export function Navbar() {
   const location = useLocation()
   const navigate = useNavigate()
   const dropdownRef = useRef(null)
+  const modulesRef = useRef(null)
 
   useEffect(() => {
     const handleScroll = () => {
@@ -86,17 +87,37 @@ export function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
-  // Close dropdown on outside click
+  // Close menus on route change
+  useEffect(() => {
+    setModulesOpen(false)
+    setNotifOpen(false)
+    setUserMenuOpen(false)
+  }, [location.pathname])
+
+  // Close dropdown on outside click or Escape key
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (modulesRef.current && !modulesRef.current.contains(e.target)) {
+        setModulesOpen(false)
+      }
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setNotifOpen(false)
+        setUserMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
         setModulesOpen(false)
         setNotifOpen(false)
         setUserMenuOpen(false)
       }
     }
     document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
   }, [])
 
   // Check if current route is one of the module links
@@ -182,7 +203,7 @@ export function Navbar() {
             })}
 
             {/* Modules Dropdown Toggle Button */}
-            <div className="relative">
+            <div className="relative" ref={modulesRef}>
               <button
                 type="button"
                 onClick={() => setModulesOpen(!modulesOpen)}
