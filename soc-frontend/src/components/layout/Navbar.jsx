@@ -228,7 +228,7 @@ export function Navbar() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.96 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed left-4 right-4 top-16 sm:absolute sm:left-0 sm:right-auto sm:top-full mt-2 sm:mt-3 w-auto sm:w-[540px] md:w-[580px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[#0a0e17] border border-purple-500/40 shadow-[0_15px_50px_rgba(0,0,0,0.9),0_0_25px_rgba(168,85,247,0.2)] p-4 z-50 text-xs backdrop-blur-2xl"
+                    className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full mt-2 sm:mt-3 w-auto sm:w-[500px] md:w-[520px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[#0a0e17] border border-purple-500/40 shadow-[0_15px_50px_rgba(0,0,0,0.9),0_0_25px_rgba(168,85,247,0.2)] p-4 z-50 text-xs backdrop-blur-2xl"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {MODULE_GROUPS.map((group, gIdx) => (
