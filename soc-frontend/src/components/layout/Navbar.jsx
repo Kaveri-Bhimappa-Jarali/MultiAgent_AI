@@ -223,61 +223,68 @@ export function Navbar() {
               {/* Mega-Dropdown Menu */}
               <AnimatePresence>
                 {modulesOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.96 }}
-                    transition={{ duration: 0.15 }}
-                    className="fixed left-4 right-4 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full mt-2 sm:mt-3 w-auto sm:w-[500px] md:w-[520px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[#0a0e17] border border-purple-500/40 shadow-[0_15px_50px_rgba(0,0,0,0.9),0_0_25px_rgba(168,85,247,0.2)] p-4 z-50 text-xs backdrop-blur-2xl"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {MODULE_GROUPS.map((group, gIdx) => (
-                        <div key={gIdx} className="space-y-1.5">
-                          <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-400/80 px-2.5 pb-1 border-b border-[#182130]">
-                            {group.category}
-                          </div>
+                  <>
+                    {/* Transparent backdrop guarantees click-outside closes the menu even when header is scrolled */}
+                    <div
+                      className="fixed inset-0 z-40 pointer-events-auto"
+                      onClick={() => setModulesOpen(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                      transition={{ duration: 0.15 }}
+                      className="fixed top-[68px] left-4 right-4 sm:left-auto sm:right-6 w-auto sm:w-[500px] md:w-[520px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto rounded-2xl bg-[#0a0e17] border border-purple-500/40 shadow-[0_15px_50px_rgba(0,0,0,0.9),0_0_25px_rgba(168,85,247,0.2)] p-4 z-50 text-xs backdrop-blur-2xl pointer-events-auto"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {MODULE_GROUPS.map((group, gIdx) => (
+                          <div key={gIdx} className="space-y-1.5">
+                            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-400/80 px-2.5 pb-1 border-b border-[#182130]">
+                              {group.category}
+                            </div>
 
-                          <div className="space-y-1 pt-1">
-                            {group.items.map((item) => {
-                              const ItemIcon = item.icon
-                              const isItemActive = location.pathname === item.to
+                            <div className="space-y-1 pt-1">
+                              {group.items.map((item) => {
+                                const ItemIcon = item.icon
+                                const isItemActive = location.pathname === item.to
 
-                              return (
-                                <NavLink
-                                  key={item.to}
-                                  to={item.to}
-                                  onClick={() => setModulesOpen(false)}
-                                  className={`flex items-start gap-2.5 p-2 rounded-xl transition-all ${
-                                    isItemActive
-                                      ? 'bg-purple-950/60 border border-purple-500/50 text-white'
-                                      : 'hover:bg-[#111726] border border-transparent text-slate-300 hover:text-white'
-                                  }`}
-                                >
-                                  <span className={`p-1.5 rounded-lg border mt-0.5 ${
-                                    isItemActive ? 'bg-purple-600/30 border-purple-400 text-purple-200' : 'bg-slate-900 border-slate-800 text-slate-400'
-                                  }`}>
-                                    <ItemIcon className="w-3.5 h-3.5" />
-                                  </span>
+                                return (
+                                  <NavLink
+                                    key={item.to}
+                                    to={item.to}
+                                    onClick={() => setModulesOpen(false)}
+                                    className={`flex items-start gap-2.5 p-2 rounded-xl transition-all ${
+                                      isItemActive
+                                        ? 'bg-purple-950/60 border border-purple-500/50 text-white'
+                                        : 'hover:bg-[#111726] border border-transparent text-slate-300 hover:text-white'
+                                    }`}
+                                  >
+                                    <span className={`p-1.5 rounded-lg border mt-0.5 ${
+                                      isItemActive ? 'bg-purple-600/30 border-purple-400 text-purple-200' : 'bg-slate-900 border-slate-800 text-slate-400'
+                                    }`}>
+                                      <ItemIcon className="w-3.5 h-3.5" />
+                                    </span>
 
-                                  <div className="flex-1 truncate">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-bold text-xs truncate">{item.label}</span>
-                                      {item.badge && (
-                                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-purple-900/60 text-purple-300 border border-purple-700/50">
-                                          {item.badge}
-                                        </span>
-                                      )}
+                                    <div className="flex-1 truncate">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-bold text-xs truncate">{item.label}</span>
+                                        {item.badge && (
+                                          <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-purple-900/60 text-purple-300 border border-purple-700/50">
+                                            {item.badge}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-[10px] text-slate-400 line-clamp-1">{item.desc}</p>
                                     </div>
-                                    <p className="text-[10px] text-slate-400 line-clamp-1">{item.desc}</p>
-                                  </div>
-                                </NavLink>
-                              )
-                            })}
+                                  </NavLink>
+                                )
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  </motion.div>
+                        ))}
+                      </div>
+                    </motion.div>
+                  </>
                 )}
               </AnimatePresence>
             </div>
