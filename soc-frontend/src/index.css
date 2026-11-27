@@ -85,3 +85,15 @@
   50% { opacity: 0.5; transform: scale(1.3); }
 }
 .pulse-dot { animation: pulseDot 2s ease-in-out infinite; }
+
+/* Pipeline flow arrow animation */
+@keyframes flow {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+/* Permission gate slide-up */
+@keyframes slide-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
