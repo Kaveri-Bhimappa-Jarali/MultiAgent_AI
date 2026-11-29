@@ -1,15 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, Body, Header
+from fastapi import APIRouter, Depends, HTTPException, Body, Header, Request
 from sqlalchemy.orm import Session
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 import ipaddress
 import uuid
 
+from app.config import settings
+from app.physical_lab import physical_nodes
 from app.database import get_db
 from app.models.incident import Incident
 from app.models.user import User
 from app.models.vm_node import VMNode, VMAction
 from app.services.auth_service import get_current_user
+from app.services.time_utils import ensure_utc
 from app.services.audit_service import log_audit_entry
 from app.services.vm_service import (
     get_lab_nodes_status,
@@ -31,6 +34,13 @@ def verify_vm_auth(db: Session, vm_id: str, x_vm_key: Optional[str] = None, body
 
 router = APIRouter(prefix="/vm", tags=["Virtual Enterprise Lab"])
 
+def enforce_physical_identity(request: Request, vm_id: str):
+    if settings.SOC_PHYSICAL_LAB:
+        entry = physical_nodes(settings).get(vm_id)
+        if not entry or not request.client or request.client.host != entry[0]:
+            raise HTTPException(status_code=403, detail="Collector address does not match its registered node")
+
+
 @router.get("/nodes")
 def list_vm_nodes(db: Session = Depends(get_db)):
     """
@@ -38,11 +48,32 @@ def list_vm_nodes(db: Session = Depends(get_db)):
     """
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "nodes": get_lab_nodes_status(db)
+        "physical_lab": settings.SOC_PHYSICAL_LAB,
+        "nodes": [node for node in get_lab_nodes_status(db)
+                  if not settings.SOC_PHYSICAL_LAB or node["role"] in {"ENDPOINT", "ATTACKER"}]
     }
+
+@router.get("/victim-status")
+def physical_victim_status(
+    request: Request,
+    x_vm_key: Optional[str] = Header(None, alias="X-VM-Key"),
+    db: Session = Depends(get_db),
+):
+    if not settings.SOC_PHYSICAL_LAB:
+        raise HTTPException(status_code=404, detail="Physical lab is disabled")
+    enforce_physical_identity(request, "vm-attacker-01")
+    verify_vm_auth(db, "vm-attacker-01", x_vm_key)
+    victim = db.query(VMNode).filter(VMNode.vm_id == "vm-endpoint-01").first()
+    heartbeat = victim and victim.last_heartbeat_at
+    connected = heartbeat is not None and (
+        datetime.now(timezone.utc) - ensure_utc(heartbeat)
+    ).total_seconds() < 25
+    return {"connected": connected}
+
 
 @router.post("/heartbeat")
 def vm_heartbeat(
+    request: Request,
     payload: Dict[str, Any] = Body(...),
     x_vm_key: Optional[str] = Header(None, alias="X-VM-Key"),
     db: Session = Depends(get_db)
@@ -54,14 +85,17 @@ def vm_heartbeat(
     if not vm_id:
         raise HTTPException(status_code=400, detail="vm_id is required")
 
+    enforce_physical_identity(request, vm_id)
     verify_vm_auth(db, vm_id, x_vm_key, payload.get("api_key"))
 
+    os_info = payload.get("os_info")
     node = record_vm_heartbeat(
         db=db,
         vm_id=vm_id,
-        ip_address=payload.get("ip_address"),
+        ip_address=request.client.host if settings.SOC_PHYSICAL_LAB else payload.get("ip_address"),
         system_metrics=payload.get("system_metrics"),
-        active_collectors=payload.get("active_collectors")
+        active_collectors=payload.get("active_collectors"),
+        os_info=os_info[:100] if isinstance(os_info, str) else None
     )
     if not node:
         raise HTTPException(status_code=404, detail="VM node not found")
@@ -75,6 +109,7 @@ def vm_heartbeat(
 
 @router.post("/telemetry")
 def submit_vm_telemetry(
+    request: Request,
     payload: Dict[str, Any] = Body(...),
     x_vm_key: Optional[str] = Header(None, alias="X-VM-Key"),
     db: Session = Depends(get_db)
@@ -88,6 +123,7 @@ def submit_vm_telemetry(
     if not vm_id or not isinstance(events, list):
         raise HTTPException(status_code=400, detail="vm_id and events array are required")
 
+    enforce_physical_identity(request, vm_id)
     verify_vm_auth(db, vm_id, x_vm_key, payload.get("api_key"))
 
     res = ingest_vm_telemetry(db, vm_id, events)
@@ -268,6 +304,8 @@ def run_vm_scenario(
     Executes a controlled test scenario from Attacker VM targeting Server/Endpoint VM.
     Generates authentic guest VM logs and feeds directly into the real-time detection & agent correlation engine.
     """
+    if settings.SOC_PHYSICAL_LAB:
+        raise HTTPException(status_code=404, detail="Simulation is unavailable in physical lab mode")
     scenario = payload.get("scenario", "brute_force")
     target_ip = payload.get("target_ip", "192.168.56.15")
     attacker_ip = "192.168.56.20"

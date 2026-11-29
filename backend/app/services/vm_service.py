@@ -4,6 +4,8 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.physical_lab import physical_nodes
 from app.models.vm_node import VMNode, VMAction
 from app.models.response import ResponseAction
 from app.models.incident import Incident
@@ -45,8 +47,25 @@ DEFAULT_LAB_NODES = [
 ]
 
 def seed_default_vm_nodes(db: Session):
+    physical = physical_nodes(settings) if settings.SOC_PHYSICAL_LAB else None
     for node_info in DEFAULT_LAB_NODES:
+        node_id = node_info["vm_id"]
+        if physical is not None:
+            if node_id not in physical:
+                continue
+            address, key = physical[node_id]
+            name = "Victim workstation" if node_info["role"] == "ENDPOINT" else "Attacker workstation"
+            node_info = dict(node_info, ip_address=address, api_key=key, name=name, active_collectors=[], os_info="Awaiting heartbeat")
         existing = db.query(VMNode).filter(VMNode.vm_id == node_info["vm_id"]).first()
+        if existing and physical is not None:
+            if existing.ip_address != node_info["ip_address"] or existing.api_key != node_info["api_key"]:
+                existing.status = "CONFIGURED"
+                existing.last_heartbeat_at = None
+                existing.last_telemetry_at = None
+                existing.os_info = node_info["os_info"]
+            existing.ip_address = node_info["ip_address"]
+            existing.api_key = node_info["api_key"]
+            existing.name = node_info["name"]
         if not existing:
             node = VMNode(
                 vm_id=node_info["vm_id"],
@@ -57,7 +76,7 @@ def seed_default_vm_nodes(db: Session):
                 status="CONFIGURED",
                 active_collectors=node_info["active_collectors"],
                 api_key=node_info["api_key"],
-                system_metrics={"cpu_percent": 2.5, "memory_mb": 512, "disk_gb_free": 20.0},
+                system_metrics={} if physical is not None else {"cpu_percent": 2.5, "memory_mb": 512, "disk_gb_free": 20.0},
                 created_at=datetime.now(timezone.utc)
             )
             db.add(node)
@@ -68,7 +87,8 @@ def record_vm_heartbeat(
     vm_id: str,
     ip_address: Optional[str] = None,
     system_metrics: Optional[Dict[str, Any]] = None,
-    active_collectors: Optional[List[str]] = None
+    active_collectors: Optional[List[str]] = None,
+    os_info: Optional[str] = None,
 ) -> Optional[VMNode]:
     node = db.query(VMNode).filter(VMNode.vm_id == vm_id).first()
     if not node:
@@ -85,6 +105,8 @@ def record_vm_heartbeat(
         node.system_metrics = system_metrics
     if active_collectors:
         node.active_collectors = active_collectors
+    if os_info:
+        node.os_info = os_info
 
     db.commit()
     broadcaster.publish_sync("VM_STATUS_CHANGED", {
@@ -307,10 +329,10 @@ def get_lab_nodes_status(db: Session) -> List[Dict[str, Any]]:
         display_status = n.status
         if n.last_heartbeat_at:
             diff = (now - ensure_utc(n.last_heartbeat_at)).total_seconds()
-            if diff > 60 and n.status != "ISOLATED":
-                display_status = "STALE"
-            elif diff > 300 and n.status != "ISOLATED":
+            if diff > 300 and n.status != "ISOLATED":
                 display_status = "DISCONNECTED"
+            elif diff > 60 and n.status != "ISOLATED":
+                display_status = "STALE"
 
         # Dynamically compute detections count for this node
         node_ips = {n.ip_address} if n.ip_address else set()

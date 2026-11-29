@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from app.config import settings
+from app.physical_lab import PhysicalLabIngress, physical_nodes
 from app.database import engine, Base, SessionLocal
 from app.services.auth_service import seed_default_users
 from app.services.detection_service import seed_detection_rules
@@ -90,6 +91,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+if settings.SOC_PHYSICAL_LAB:
+    app.add_middleware(
+        PhysicalLabIngress,
+        api_prefix=settings.API_V1_STR,
+        addresses=[address for address, _ in physical_nodes(settings).values()],
+    )
+
 # Mount API routers
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(dashboard_router, prefix=settings.API_V1_STR)
@@ -106,7 +114,8 @@ app.include_router(demo_router, prefix=settings.API_V1_STR)
 app.include_router(settings_router, prefix=settings.API_V1_STR)
 app.include_router(health_monitor_router, prefix=settings.API_V1_STR)
 app.include_router(vm_router, prefix=settings.API_V1_STR)
-app.include_router(simulation_router, prefix=settings.API_V1_STR)
+if not settings.SOC_PHYSICAL_LAB:
+    app.include_router(simulation_router, prefix=settings.API_V1_STR)
 
 # Global WebSocket endpoint at both /api/ws and /ws
 @app.websocket("/api/ws")

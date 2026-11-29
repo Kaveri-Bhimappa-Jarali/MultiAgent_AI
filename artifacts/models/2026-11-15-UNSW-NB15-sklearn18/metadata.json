@@ -1,0 +1,72 @@
+{
+  "model_version": "2026-11-15-UNSW-NB15-sklearn18",
+  "runtime_sklearn": "1.8.0",
+  "dataset_name": "UNSW-NB15",
+  "model_type": "Random Forest",
+  "training_timestamp": "2026-11-15T10:27:08.711897+00:00",
+  "random_seed": 42,
+  "hyperparameters": {
+    "n_estimators": 100,
+    "max_depth": 14,
+    "min_samples_split": 4,
+    "class_weight": "balanced"
+  },
+  "dataset_provenance": {
+    "source_file": "/home/ishank/ishank_github/MultiAgent_AI/data/raw/unsw_nb15/UNSW_NB15_training-set.csv",
+    "file_size_mb": 14.59,
+    "sha256_hash_prefix": "eaab8db413fc1f2a",
+    "official_citation": "Moustafa & Slay (2015), UNSW-NB15 dataset, MilCIS IEEE.",
+    "total_records_loaded": 10000,
+    "sampled": true
+  },
+  "split_summary": {
+    "train_samples": 4992,
+    "val_samples": 1152,
+    "test_samples": 1537,
+    "train_class_ratio": 0.47576121794871795,
+    "test_class_ratio": 0.47560182173064414
+  },
+  "metrics": {
+    "accuracy": 0.9688,
+    "precision": 0.9511,
+    "recall": 0.985,
+    "f1_score": 0.9677,
+    "macro_f1": 0.9687,
+    "weighted_f1": 0.9688,
+    "roc_auc": 0.9967,
+    "false_positive_rate": 0.0459,
+    "confusion_matrix": {
+      "true_negatives": 769,
+      "false_positives": 37,
+      "false_negatives": 11,
+      "true_positives": 720
+    },
+    "per_class": {
+      "Benign": {
+        "precision": 0.985897435897436,
+        "recall": 0.9540942928039702,
+        "f1-score": 0.969735182849937,
+        "support": 806.0
+      },
+      "Attack": {
+        "precision": 0.9511228533685601,
+        "recall": 0.9849521203830369,
+        "f1-score": 0.967741935483871,
+        "support": 731.0
+      },
+      "accuracy": 0.9687703318152244,
+      "macro avg": {
+        "precision": 0.968510144632998,
+        "recall": 0.9695232065935036,
+        "f1-score": 0.968738559166904,
+        "support": 1537.0
+      },
+      "weighted avg": {
+        "precision": 0.96935858109678,
+        "recall": 0.9687703318152244,
+        "f1-score": 0.9687871907714762,
+        "support": 1537.0
+      }
+    }
+  }
+}

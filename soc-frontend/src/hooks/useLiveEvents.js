@@ -31,7 +31,7 @@ function mapBackendEvent(e) {
     type: (e.event_type || 'Security Telemetry').replace(/_/g, ' ').toUpperCase(),
     category,
     source: e.source_ip || e.host || 'Unknown Origin',
-    destination: e.destination_ip ? `${e.destination_ip} (${e.host || 'Internal'})` : (e.host || 'Internal Asset'),
+    destination: e.event_type === 'file_transfer' ? e.destination_ip : e.destination_ip ? `${e.destination_ip} (${e.host || 'Internal'})` : (e.host || 'Internal Asset'),
     networkInfo: e.protocol ? `${e.protocol} : ${e.destination_port || '—'}` : (e.command_line?.slice(0, 36) || '—'),
     authInfo: e.username ? `User: ${e.username} | ${e.command_line?.slice(0, 40) || 'Action recorded'}` : (e.command_line ? `Cmd: ${e.command_line.slice(0, 40)}` : 'System Telemetry'),
     status: e.detection_status === 'ANALYZED' ? 'Correlated' : 'New',
@@ -39,6 +39,7 @@ function mapBackendEvent(e) {
     llmStatus: e.detection_status === 'ANALYZED' ? 'Analyzed' : 'Pending',
     severity: sevMap[e.severity] || 'Medium',
     action: actionMap[e.severity] || 'MONITOR',
+    fileTransfer: e.file_action === 'HTTP_RESPONSE_SENT' ? { path: e.file_path, summary: e.command_line, recipient: e.destination_ip } : null,
     isSimulated: !!e.is_simulated,
   }
 }

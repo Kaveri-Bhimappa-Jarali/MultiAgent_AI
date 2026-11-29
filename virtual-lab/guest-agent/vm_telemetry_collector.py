@@ -8,6 +8,8 @@ sends heartbeats, maintains offline event buffer, and enforces SOAR containment 
 """
 
 import os
+import platform
+import shutil
 import sys
 import time
 import json
@@ -16,6 +18,8 @@ import socket
 import struct
 import subprocess
 import threading
+import uuid
+import urllib.parse
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
@@ -33,9 +37,12 @@ class VMGuestCollector:
         self.vm_id = vm_id
         self.api_key = api_key
         self.log_path = log_path
+        self.web_log_path = os.environ.get("SOC_WEB_ACCESS_LOG", "/var/log/nginx/access.log")
         self.heartbeat_interval = heartbeat_interval
+        self.last_heartbeat_ack = None
         
         self.is_running = True
+        self.telemetry_only = os.environ.get("SOC_TELEMETRY_ONLY") == "1"
         self.byte_offset = 0
         self.events_sent = 0
         self.actions_executed = 0
@@ -48,7 +55,7 @@ class VMGuestCollector:
         self.buffer_lock = threading.Lock()
 
         # Local IP determination
-        self.local_ip = self._get_local_ip()
+        self.local_ip = os.environ.get("SOC_NODE_IP") or self._get_local_ip()
 
     def _get_local_ip(self) -> str:
         try:
@@ -62,14 +69,13 @@ class VMGuestCollector:
 
     def _get_system_metrics(self) -> dict:
         """Collects live system resource telemetry."""
-        cpu = 2.5
-        mem_mb = 512
-        disk_free_gb = 20.0
+        cpu = None
+        mem_mb = None
+        disk_free_gb = None
 
         try:
             # Memory and disk check
-            import shutil
-            disk_info = shutil.disk_usage("/")
+            disk_info = shutil.disk_usage(os.path.dirname(os.path.abspath(__file__)))
             disk_free_gb = round(disk_info.free / (1024**3), 1)
         except Exception:
             pass
@@ -174,7 +180,29 @@ class VMGuestCollector:
                 self.events_sent += len(buffered)
                 os.remove(self.buffer_file)
 
+    def telemetry_sources(self):
+        sources = {}
+        if os.path.isfile(self.log_path):
+            sources["auth_log"] = self.monitor_auth_logs
+        if os.path.isfile(self.web_log_path):
+            sources["nginx_access"] = self.monitor_nginx_logs
+        linux = sys.platform.startswith("linux")
+        if linux and shutil.which("ss"):
+            sources["socket_monitor"] = self.monitor_network_connections
+        if linux and hasattr(socket, "AF_PACKET") and (not self.telemetry_only or os.environ.get("SOC_NETWORK_PEER_IP")):
+            sources["packet_monitor"] = self.monitor_network_packets
+        return sources
+
     def send_heartbeat(self):
+        startup_event = {
+            "event_id": f"EVT-HOST-{uuid.uuid4().hex}",
+            "event_type": "collector_started",
+            "source_ip": self.local_ip,
+            "host": socket.gethostname(),
+            "collector_source": "host-heartbeat",
+            "command_line": "Physical host collector connected",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        } if self.telemetry_only else None
         while self.is_running:
             metrics = self._get_system_metrics()
             res = self._post("/api/vm/heartbeat", {
@@ -182,12 +210,19 @@ class VMGuestCollector:
                 "api_key": self.api_key,
                 "ip_address": self.local_ip,
                 "system_metrics": metrics,
-                "active_collectors": ["auth_log", "sudo_tracker", "socket_monitor"] + (["nginx_access"] if os.path.exists("/var/log/nginx/access.log") else []) + (["packet_monitor"] if os.environ.get("SOC_NETWORK_PEER_IP") else [])
+                "os_info": f"{platform.system()} {platform.release()}"[:100],
+                "active_collectors": ["heartbeat", *self.telemetry_sources()],
             })
             sleep_seconds = self.heartbeat_interval
             if res.get("status") == "ACK" and res.get("vm_id") == self.vm_id:
+                self.last_heartbeat_ack = time.monotonic()
                 print(f"[{self.vm_id}] Heartbeat acknowledged by SOC Host.")
                 self._flush_buffer_if_online()
+                if startup_event:
+                    delivery = self._post("/api/vm/telemetry", {"vm_id": self.vm_id, "events": [startup_event]})
+                    if delivery.get("status") == "INGESTED":
+                        self.events_sent += 1
+                        startup_event = None
             else:
                 backoff = min(30, 2 ** min(self.consecutive_failures, 5))
                 sleep_seconds = backoff
@@ -395,7 +430,7 @@ class VMGuestCollector:
         return None
 
     def monitor_nginx_logs(self):
-        target_log = "/var/log/nginx/access.log"
+        target_log = self.web_log_path
         if not os.path.exists(target_log):
             return
         offset = os.path.getsize(target_log)
@@ -421,7 +456,9 @@ class VMGuestCollector:
                                 "api_key": self.api_key,
                                 "events": events
                             })
-                            if "error" not in res:
+                            if "error" in res:
+                                self._buffer_events(events)
+                            else:
                                 self.events_sent += len(events)
             except Exception as e:
                 pass
@@ -431,12 +468,33 @@ class VMGuestCollector:
         line = line.strip()
         if not line:
             return None
-        m = re.match(r'^(\d+\.\d+\.\d+\.\d+)\s+-\s+-\s+\[[^\]]+\]\s+"([A-Z]+)\s+([^\s]+)\s+HTTP/[0-9\.]+"\s+(\d+)\s+(\d+)', line)
+        m = re.match(r'^(\d+\.\d+\.\d+\.\d+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"([A-Z]+)\s+([^\s]+)\s+HTTP/[0-9\.]+"\s+(\d+)\s+(\d+)', line)
         if not m:
             return None
-        src_ip, method, path, status_code, b_sent = m.groups()
+        src_ip, log_time, method, path, status_code, b_sent = m.groups()
         code = int(status_code)
         now = datetime.now(timezone.utc).isoformat()
+        # Only a successful response with body bytes is evidence of a transfer.
+        uri = urllib.parse.unquote(path.partition("?")[0])
+        match = re.fullmatch(r"/demo-data/(confidential|credentials|public)/([\w.-][\w. -]*)", uri)
+        if (self.vm_id == "vm-endpoint-01" and match and match[2] not in {".", ".."}
+                and method == "GET" and code in {200, 206} and int(b_sent) > 0):
+            classification = match[1]
+            try:
+                observed_at = datetime.strptime(log_time, "%d/%b/%Y:%H:%M:%S %z").isoformat()
+            except ValueError:
+                observed_at = now
+            return {
+                "event_id": f"EVT-FILE-{uuid.uuid4().hex}",
+                "event_type": "file_transfer", "host": self.vm_id,
+                "severity": "LOW" if classification == "public" else "HIGH",
+                "source_ip": self.local_ip, "destination_ip": src_ip, "protocol": "HTTP",
+                "file_path": uri, "file_action": "HTTP_RESPONSE_SENT",
+                "command_line": f"Victim served {b_sent} body bytes (HTTP {code}, {classification})",
+                "timestamp": observed_at, "collector_source": "nginx_access.log",
+                "raw_payload": json.dumps({"http_status": code, "bytes_sent": int(b_sent),
+                                           "classification": classification, "requester": src_ip}),
+            }
         is_probe = any(x in path.lower() for x in ["admin", ".env", "login", "config", "backup", "sql", "shell", "passwd"]) or code in [401, 403, 404]
         return {
             "event_type": "network_connection",
@@ -599,18 +657,11 @@ class VMGuestCollector:
         print(f"Heartbeat Cadence: {self.heartbeat_interval}s")
         print("=" * 65)
 
-        t_hb = threading.Thread(target=self.send_heartbeat, daemon=True)
-        t_soar = threading.Thread(target=self.check_pending_soar_actions, daemon=True)
-        t_log = threading.Thread(target=self.monitor_auth_logs, daemon=True)
-        t_nginx = threading.Thread(target=self.monitor_nginx_logs, daemon=True)
-        t_net = threading.Thread(target=self.monitor_network_connections, daemon=True)
-
-        t_hb.start()
-        t_soar.start()
-        t_log.start()
-        t_nginx.start()
-        t_net.start()
-        threading.Thread(target=self.monitor_network_packets, daemon=True).start()
+        workers = [self.send_heartbeat, *self.telemetry_sources().values()]
+        if not self.telemetry_only and sys.platform.startswith("linux"):
+            workers.append(self.check_pending_soar_actions)
+        for worker in workers:
+            threading.Thread(target=worker, daemon=True).start()
 
         try:
             while self.is_running:
@@ -622,8 +673,8 @@ class VMGuestCollector:
 if __name__ == "__main__":
     host = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
     vm = sys.argv[2] if len(sys.argv) > 2 else "vm-endpoint-01"
-    key = sys.argv[3] if len(sys.argv) > 3 else "VM-KEY-ENDPOINT-SEC-2026"
-    log = sys.argv[4] if len(sys.argv) > 4 else "/var/log/auth.log"
+    key = os.environ.get("SOC_VM_KEY") or (sys.argv[3] if len(sys.argv) > 3 else "VM-KEY-ENDPOINT-SEC-2026")
+    log = os.environ.get("SOC_AUTH_LOG") or (sys.argv[4] if len(sys.argv) > 4 else "/var/log/auth.log")
 
     agent = VMGuestCollector(
         soc_host_url=host,

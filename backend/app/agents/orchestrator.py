@@ -199,7 +199,7 @@ class MultiAgentSOCEngine:
             )
             if is_web_or_endpoint:
                 domain_agents.append(EndpointAgent)
-        elif event.event_type in ["process_execution", "file_access", "privilege_escalation"]:
+        elif event.event_type in ["process_execution", "file_access", "file_transfer", "privilege_escalation"]:
             domain_agents.append(EndpointAgent)
 
         for AgentCls in domain_agents:

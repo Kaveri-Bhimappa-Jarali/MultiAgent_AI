@@ -1,0 +1,53 @@
+{
+  "generated_at": "2026-11-15T10:30:06.357719+00:00",
+  "environment": {
+    "python": "3.14.10",
+    "platform": "Linux-7.3.3-200.fc44.x86_64-x86_64-with-glibc2.43",
+    "cpu_count": 12
+  },
+  "scope": "Synthetic local in-process SQLite benchmark; not VM, queue or network throughput",
+  "events": 100,
+  "ingestion": {
+    "accepted": 100,
+    "seconds": 0.07640138500028115,
+    "events_per_second": 1308.8767958804935
+  },
+  "replay": {
+    "duplicates_skipped": 100,
+    "seconds": 0.0235386180011119
+  },
+  "correlation": {
+    "seconds": 0.1387087960010831,
+    "expected_related_pairs": 50,
+    "incidents": 50,
+    "linked_events": 100,
+    "repeat_seconds": 0.9666557529999409,
+    "replay_incident_count": 50,
+    "acceptance_passed": true
+  },
+  "pipeline_latency": {
+    "sample_count": 10,
+    "median_ms": 84.25038699897414,
+    "max_ms": 158.0891999983578,
+    "failed_agents": []
+  },
+  "anomaly_model": {
+    "available": true,
+    "model_version": "synthetic-baseline-sklearn-1.8.0",
+    "baseline_source": "synthetic_event_baseline_seed_42",
+    "load_warning": "Incompatible or invalid cached anomaly artifacts: Trying to unpickle estimator ExtraTreeRegressor from version 1.9.1 when using version 1.8.0. This might lead to breaking code or invalid results. Use at your own risk. For more info please refer to:\nhttps://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations",
+    "runtime_sklearn": "1.8.0",
+    "feature_count": 7,
+    "benchmark_accuracy": null
+  },
+  "datasets": {
+    "UNSW-NB15": {
+      "available": true,
+      "fresh_detection_metrics": null
+    },
+    "CICIDS2017": {
+      "available": true,
+      "fresh_detection_metrics": null
+    }
+  }
+}

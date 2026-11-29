@@ -51,6 +51,14 @@ export function EventDetails({ event, onClose }) {
         )}
       </div>
 
+      {event.fileTransfer && (
+        <section className="rounded-lg border border-cyan-900 p-3 text-xs space-y-1">
+          <h4 className="font-semibold text-cyan-300">Victim file transfer</h4>
+          <p className="font-mono break-all">{event.fileTransfer.path}</p>
+          <p>{event.fileTransfer.summary}</p>
+          <p>Recipient {event.fileTransfer.recipient}</p>
+        </section>
+      )}
       {/* Primary Key Attributes */}
       <div className="space-y-2.5 text-xs">
         <div className="flex justify-between items-center py-1.5 border-b border-[#161f2e]">

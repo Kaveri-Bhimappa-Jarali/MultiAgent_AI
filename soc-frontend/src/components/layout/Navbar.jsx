@@ -53,7 +53,7 @@ const MODULE_GROUPS = [
   {
     category: 'LABS & SIMULATION',
     items: [
-      { to: '/simulation', label: 'Virtual Lab & Attack Simulation', icon: Crosshair, desc: 'Connected VM Nodes & Adversary Simulation', badge: 'Live' },
+      { to: '/virtual-lab', label: 'Lab Machines', icon: Crosshair, desc: 'Connected hosts and telemetry', badge: 'Live' },
       { to: '/demo', label: 'Interactive Demo Lab', icon: FlaskConical, desc: '1-Click Scenario Injections' },
       { to: '/evaluation', label: 'ML Evaluation Lab', icon: Cpu, desc: 'UNSW-NB15 & CICIDS Benchmarks' },
     ]

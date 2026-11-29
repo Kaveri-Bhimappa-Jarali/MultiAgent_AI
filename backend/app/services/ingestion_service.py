@@ -103,6 +103,7 @@ def normalize_and_ingest_events(
             "host": e.host,
             "username": e.username,
             "file_action": e.file_action,
+            "file_path": e.file_path,
             "command_line": e.command_line,
             "detection_status": e.detection_status,
             "processing_status": e.processing_status,

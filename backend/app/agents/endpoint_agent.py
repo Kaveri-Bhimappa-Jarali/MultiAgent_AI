@@ -9,12 +9,12 @@ class EndpointAgent(BaseAgent):
 
     def analyze(self, context: Dict[str, Any]) -> Dict[str, Any]:
         events: List[SecurityEvent] = context.get("events", [])
-        endpoint_events = [e for e in events if e.event_type in ["process_execution", "file_access", "privilege_escalation"]]
+        endpoint_events = [e for e in events if e.event_type in ["process_execution", "file_access", "file_transfer", "privilege_escalation"]]
         self.log("INFO", f"Analyzing {len(endpoint_events)} host-level operational events across managed endpoints")
 
         findings_count = 0
         primary_evt = context.get("primary_event")
-        target_events = [primary_evt] if (primary_evt and primary_evt.event_type in ["process_execution", "file_access", "privilege_escalation"]) else endpoint_events
+        target_events = [primary_evt] if (primary_evt and primary_evt.event_type in ["process_execution", "file_access", "file_transfer", "privilege_escalation"]) else endpoint_events
         for e in target_events:
             if not e:
                 continue
@@ -87,6 +87,20 @@ class EndpointAgent(BaseAgent):
                 )
                 findings_count += 1
 
+            elif e.event_type == "file_transfer" and e.file_action == "HTTP_RESPONSE_SENT":
+                if (e.file_path or "").startswith(("/demo-data/confidential/", "/demo-data/credentials/")):
+                    self.record_finding(
+                        title=f"Sensitive file served to {e.destination_ip}: {e.file_path}",
+                        severity="HIGH", confidence=0.95,
+                        description=f"{e.host} reported an HTTP response containing sensitive demo file data.",
+                        evidence={"file_path": e.file_path, "sender": e.source_ip,
+                                  "recipient": e.destination_ip, "observation": e.command_line,
+                                  "event_ids": [e.event_id]},
+                        recommendations=["Check whether the recipient was authorized to receive this file."],
+                        source_event_ids=[e.event_id],
+                    )
+                    findings_count += 1
+
             # 3. File staging check
             elif e.event_type == "file_access":
                 fpath = (e.file_path or "").lower()
@@ -115,6 +129,7 @@ class EndpointAgent(BaseAgent):
         # 4. Host Web Application Resource Exhaustion (HTTP Request Burst - MITRE T1499.002)
         web_events = [
             e for e in events
+            if e.event_type != "file_transfer"
             if e.destination_port in [80, 443, 8080]
             or "nginx" in (e.command_line or "").lower()
             or (getattr(e, "file_action", "") and any(w in getattr(e, "file_action", "").upper() for w in ["WEB", "HTTP", "BURST"]))

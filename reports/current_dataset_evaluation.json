@@ -1,0 +1,77 @@
+{
+  "generated_at": "2026-11-15T10:26:07.175334+00:00",
+  "python": "3.14.10",
+  "sklearn": "1.8.0",
+  "seed": 42,
+  "requested_samples": 10000,
+  "datasets": {
+    "UNSW-NB15": {
+      "status": "evaluated",
+      "sha256": "7ec02e7e44d72bd265716b33fda0c7f2188b658e3a4ae1aa2c4b306134cd818c",
+      "sample_size": 10000,
+      "metrics": {
+        "accuracy": 0.9694,
+        "precision": 0.9512,
+        "recall": 0.9863,
+        "f1_score": 0.9684,
+        "false_positive_rate": 0.0459,
+        "confusion_matrix": [
+          [
+            769,
+            37
+          ],
+          [
+            10,
+            721
+          ]
+        ],
+        "metrics_summary": {
+          "test_samples": 1537,
+          "training_samples": 4992,
+          "true_positives": 721,
+          "true_negatives": 769,
+          "false_positives": 37,
+          "false_negatives": 10,
+          "roc_auc": 0.9967,
+          "provenance_source": "/home/ishank/ishank_github/MultiAgent_AI/data/raw/unsw_nb15/UNSW_NB15_training-set.csv",
+          "provenance_citation": "Moustafa & Slay (2015), UNSW-NB15 dataset, MilCIS IEEE.",
+          "features_evaluated": 39
+        }
+      }
+    },
+    "CICIDS2017": {
+      "status": "evaluated",
+      "sha256": "ca1824c51bfbb7b3c72290a11be04366ba8815878c6a1cc5c44cb1cee269e99b",
+      "sample_size": 10000,
+      "metrics": {
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0,
+        "false_positive_rate": 0.0,
+        "confusion_matrix": [
+          [
+            1944,
+            0
+          ],
+          [
+            0,
+            9
+          ]
+        ],
+        "metrics_summary": {
+          "test_samples": 1953,
+          "training_samples": 6345,
+          "true_positives": 9,
+          "true_negatives": 1944,
+          "false_positives": 0,
+          "false_negatives": 0,
+          "roc_auc": 1.0,
+          "provenance_source": "/home/ishank/ishank_github/MultiAgent_AI/data/raw/cicids2017/Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv",
+          "provenance_citation": "Sharafaldin et al. (2018), Toward Generating a New Intrusion Detection Dataset (CICIDS2017), ICISSP.",
+          "features_evaluated": 77
+        }
+      }
+    }
+  }
+}

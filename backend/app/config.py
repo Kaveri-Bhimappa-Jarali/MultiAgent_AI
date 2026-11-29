@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     DEMO_MODE_DEFAULT: bool = True
     DEFAULT_RISK_THRESHOLD_AUTO_CONTAIN: int = 85
 
+    # Physical LAN collection
+    SOC_PHYSICAL_LAB: bool = False
+    SOC_PHYSICAL_VICTIM_IP: str = ""
+    SOC_PHYSICAL_VICTIM_KEY: str = ""
+    SOC_PHYSICAL_ATTACKER_IP: str = ""
+    SOC_PHYSICAL_ATTACKER_KEY: str = ""
+
     # Attacker VM
     ATTACKER_VM_HOST: str = "45.74.156.41"
     ATTACKER_VM_PRIVATE_IP: str = "10.0.0.13"
