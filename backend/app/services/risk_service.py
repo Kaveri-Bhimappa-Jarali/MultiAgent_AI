@@ -40,7 +40,7 @@ def calculate_incident_risk(db: Session, incident: Incident) -> RiskAssessment:
     # 1. Progression Stage Score (S_prog: 25 to 90)
     progression_stage = "Reconnaissance"
     stage_score = 25
-    if any(e.event_type == "file_access" for e in events) or any("shadow" in (e.command_line or "").lower() for e in events):
+    if any(e.event_type in {"file_access", "file_transfer"} for e in events) or any("shadow" in (e.command_line or "").lower() for e in events):
         progression_stage = "Data Access & Impact"
         stage_score = 90
     elif "privilege_escalation" in event_types or any("sudo" in (e.command_line or "").lower() for e in events):

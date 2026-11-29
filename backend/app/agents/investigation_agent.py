@@ -68,61 +68,16 @@ class InvestigationAgent(BaseAgent):
             for e in sorted_events[:8]
         ]
 
-        # 8 Canonical SOC Investigative Answers
-        # Q1: What happened?
-        what_happened = f"Security operations detected an adversarial sequence consisting of {len(events)} telemetry events across {len(hosts)} host(s) and {len(users)} user account(s)."
-        if "authentication" in event_types and "privilege_escalation" in event_types:
-            what_happened += " The sequence exhibits verified credential compromise, session hijacking, and local administrative privilege escalation."
-        elif "network_connection" in event_types:
-            what_happened += " The sequence exhibits systematic port scanning, reconnaissance, and perimeter probing activity."
-
-        # Q2: Which asset was affected?
-        affected_asset = f"Primary affected host(s): {', '.join(hosts) if hosts else 'Perimeter Gateway'}. Involved identity accounts: {', '.join(users) if users else 'Service Account'}."
-
-        # Q3: When did it happen?
-        when_happened = f"Observation window spanned from {start_time} to {end_time} UTC (Total elapsed: {len(events)} sequential events)."
-
-        # Q4: What initiated the activity?
-        initiating_activity = f"The intrusion sequence initiated from source IP {src_ips[0] if src_ips else 'internal asset'} executing {sorted_events[0].event_type if sorted_events else 'unauthenticated probe'}."
-
-        # Q5: Which techniques were observed?
-        techniques_observed = mitre_techniques if mitre_techniques else ["T1046 (Network Scanning)", "T1110 (Brute Force)"]
-
-        # Q6: What evidence supports the finding?
-        supporting_evidence = [
-            f"Correlated {len(events)} raw security events in database.",
-            f"Matched {len(findings)} detection findings across rules & models.",
-            f"Earliest event: {start_time} | Latest event: {end_time}.",
-            f"Payload markers: {', '.join(timeline_snippets[:3]) if timeline_snippets else 'Standard telemetry'}"
-        ]
-
-        # Q7: What was the impact?
-        impact_level = target_inc.severity if target_inc else "HIGH"
-        impact_assessment = f"Severity: {impact_level}. Potential unauthorized access to protected internal services and privilege boundary compromise on {', '.join(hosts) if hosts else 'host'}."
-
-        # Q8: What remediation is recommended?
-        remediation_recommended = [
-            f"Apply perimeter firewall drop rule for source IP {src_ips[0]}" if src_ips else "Audit external perimeter ingress.",
-            f"Disable compromised user account '{users[0]}' and revoke active session tokens" if users else "Audit service account permissions.",
-            f"Isolate host '{hosts[0]}' from local subnet to contain lateral movement" if hosts else "Audit host networking."
-        ]
-
-        # Synthesize Attack Sequence
-        attack_sequence_steps = []
-        if src_ips:
-            attack_sequence_steps.append(f"1. Reconnaissance & Initial Ingress from {src_ips[0]}")
-        if users:
-            attack_sequence_steps.append(f"2. Credential abuse targeting user identity '{users[0]}'")
-        if hosts:
-            attack_sequence_steps.append(f"3. Execution on host '{hosts[0]}'")
-        if any(e.event_type == "file_access" for e in events):
-            attack_sequence_steps.append("4. Unauthorized data access and sensitive file staging")
-        likely_attack_sequence = " → ".join(attack_sequence_steps) if attack_sequence_steps else "Single-stage anomalous execution"
-
-        uncertainties = [
-            "Whether secondary lateral propagation occurred outside the monitored network segment.",
-            "Persistence mechanisms installed via registry keys not present in collected event batch."
-        ]
+        techniques_observed = sorted(mitre_techniques)
+        what_happened = f"The incident links {len(sorted_events)} observations across {', '.join(event_types) or 'unreported event types'}."
+        affected_asset = f"Reporting hosts: {', '.join(hosts) or 'unavailable'}. Observed accounts: {', '.join(users) or 'unavailable'}."
+        when_happened = f"{start_time} to {end_time}."
+        initiating_activity = f"First linked observation: {sorted_events[0].event_type}." if sorted_events else "Unavailable."
+        supporting_evidence = [f"{len(events)} linked event records", f"{len(findings)} matching rule findings", *timeline_snippets[:3]]
+        impact_assessment = "Review the observed evidence to establish impact."
+        remediation_recommended = ["Review the linked events and verify whether the activity was authorized."]
+        likely_attack_sequence = " → ".join(dict.fromkeys(event.event_type for event in sorted_events)) or "Unavailable."
+        uncertainties = ["The linked observations alone do not establish compromise or subsequent activity."]
 
         ai_summary = {
             # Canonical 8 Questions
@@ -144,6 +99,9 @@ class InvestigationAgent(BaseAgent):
             "uncertainties": uncertainties,
             "next_steps": remediation_recommended,
             "timeline_highlights": timeline_snippets,
+            "timeline": [{"event_id": event.event_id, "event_type": event.event_type,
+                          "timestamp": utc_isoformat(event.timestamp or event.created_at)} for event in sorted_events],
+            "inferences": [],
             "generated_at": datetime.now(timezone.utc).isoformat()
         }
 

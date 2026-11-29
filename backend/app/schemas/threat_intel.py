@@ -37,6 +37,7 @@ class ThreatLookupResponse(BaseModel):
     found: bool
     source: str  # "LOCAL_CTI_DATABASE" or "EXTERNAL_FEED"
     threat_details: Optional[ThreatIndicatorResponse] = None
-    reputation_score: int  # 0 to 100
+    reputation_score: Optional[int] = None  # 0 to 100 when matched
+    lookup_time: datetime
     risk_level: str  # SAFE, SUSPICIOUS, MALICIOUS, UNKNOWN
     recommendations: List[str] = []

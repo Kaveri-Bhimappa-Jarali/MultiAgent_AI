@@ -4,10 +4,27 @@ Unit and Integration Tests for Analytics (9.13) and System Health (9.14)
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.config import settings
+from app.database import Base, get_db
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
-client = TestClient(app)
+@pytest.fixture
+def client(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'analytics.db'}")
+    Base.metadata.create_all(engine)
+    def database():
+        with Session(engine) as db:
+            yield db
+    app.dependency_overrides[get_db] = database
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
 
-def test_analytics_report_endpoint():
+
+def test_analytics_report_endpoint(client):
     """Verify Section 9.13 Analytics and Reports payload."""
     response = client.get("/api/reports/analytics?time_range=24h")
     assert response.status_code == 200, response.text
@@ -58,7 +75,7 @@ def test_analytics_report_endpoint():
     assert data["live_operational_metrics"]["benchmark_type"] == "LIVE_OPERATIONAL_METRICS"
 
 
-def test_system_and_sources_health_endpoint():
+def test_system_and_sources_health_endpoint(client):
     """Verify Section 9.14 System and Data Source Health payload."""
     response = client.get("/api/health/system-and-sources")
     assert response.status_code == 200, response.text
@@ -70,12 +87,12 @@ def test_system_and_sources_health_endpoint():
     victim = data["data_path"]["victim_vm"]
 
     assert attacker["role"] == "ATTACKER"
-    assert attacker["private_ip"] in ["10.0.0.13", "10.0.0.19"]
+    assert attacker["private_ip"] == settings.ATTACKER_VM_PRIVATE_IP
     assert "api_key" not in attacker
     assert "password" not in attacker
 
     assert victim["role"] == "VICTIM_ENDPOINT"
-    assert victim["private_ip"] in ["10.0.0.12", "10.0.0.14", "10.0.0.18"]
+    assert victim["private_ip"] == settings.VICTIM_VM_PRIVATE_IP
     assert "api_key" not in victim
     assert "password" not in victim
 

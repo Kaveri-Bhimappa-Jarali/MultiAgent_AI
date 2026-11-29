@@ -220,7 +220,7 @@ export function ThreatIntel() {
                   lookupResult.reputation_score >= 80 ? 'text-rose-400' :
                   lookupResult.reputation_score >= 50 ? 'text-amber-400' : 'text-emerald-400'
                 }`}>
-                  {lookupResult.reputation_score} / 100
+                  {lookupResult.reputation_score == null ? "Unavailable" : `${lookupResult.reputation_score} / 100`}
                 </span>
               </div>
             </div>

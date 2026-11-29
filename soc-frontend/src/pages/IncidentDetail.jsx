@@ -124,7 +124,7 @@ export function IncidentDetail() {
   }
 
   const rca = incident.rca_summary || {}
-  const riskScore = incident.risk_score || 0
+  const riskScore = incident.risk_score ?? 'Unavailable'
 
   return (
     <div className="p-4 lg:p-8 space-y-6">
@@ -234,7 +234,7 @@ export function IncidentDetail() {
               <span>1. What happened?</span>
             </div>
             <p className="text-slate-300 leading-relaxed">
-              {rca.what_happened || incident.description || 'Adversarial lateral movement activity detected across enterprise endpoints.'}
+              {rca.what_happened || incident.description || 'Summary unavailable.'}
             </p>
           </div>
 
@@ -243,7 +243,7 @@ export function IncidentDetail() {
               <span>2. How did it start (Root Cause)?</span>
             </div>
             <p className="text-slate-300 leading-relaxed">
-              {rca.how_it_started || 'Initial brute-force authentication burst targeting exposed SSH services.'}
+              {rca.what_initiated_the_activity || rca.how_did_it_begin || 'Initiating activity unavailable.'}
             </p>
           </div>
 
@@ -252,7 +252,7 @@ export function IncidentDetail() {
               <span>3. What systems and accounts are affected?</span>
             </div>
             <p className="text-slate-300 leading-relaxed">
-              {rca.affected_systems || `Target Host: ${incident.primary_host || 'srv-dc-01'}, Origin: ${incident.primary_ip || '192.168.1.105'}`}
+              {rca.affected_systems || rca.affected_systems_and_accounts || 'Affected entities unavailable.'}
             </p>
           </div>
 
@@ -261,7 +261,7 @@ export function IncidentDetail() {
               <span>4. What is the attack timeline?</span>
             </div>
             <p className="text-slate-300 leading-relaxed font-mono">
-              {rca.attack_timeline || `First probe: ${incident.created_at || 'Recently'}, Last activity: ${incident.updated_at || 'Active'}`}
+              {rca.attack_timeline || rca.when_did_it_happen || 'Observation window unavailable.'}
             </p>
           </div>
 
@@ -270,7 +270,7 @@ export function IncidentDetail() {
               <span>5. What data or assets were accessed?</span>
             </div>
             <p className="text-slate-300 leading-relaxed">
-              {rca.data_accessed || 'Confidential database records and active directory credential stores.'}
+              {rca.data_accessed || 'Accessed assets unavailable.'}
             </p>
           </div>
 
@@ -281,7 +281,7 @@ export function IncidentDetail() {
             <p className="text-slate-300 leading-relaxed font-mono">
               {incident.mitre_techniques && incident.mitre_techniques.length > 0
                 ? incident.mitre_techniques.join(', ')
-                : 'T1110.001 (Brute Force), T1059.001 (PowerShell), T1021.002 (SMB/PsExec)'}
+                : (rca.which_techniques_were_observed || []).join(', ') || 'No techniques recorded.'}
             </p>
           </div>
 
@@ -290,7 +290,7 @@ export function IncidentDetail() {
               <span>7. What is the confidence and severity score?</span>
             </div>
             <p className="text-slate-300 leading-relaxed">
-              Assessed confidence: {rca.confidence || '94%'} | Composite Risk: {riskScore}/100 ({incident.severity})
+              Assessed confidence: {rca.confidence ?? (incident.confidence == null ? 'Unavailable' : `${Math.round(incident.confidence * 100)}%`)} | Composite Risk: {riskScore}/100 ({incident.severity})
             </p>
           </div>
 

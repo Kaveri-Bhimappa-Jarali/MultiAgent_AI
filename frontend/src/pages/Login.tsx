@@ -6,7 +6,7 @@ import { ShieldAlert, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 
 export const Login: React.FC = () => {
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('Admin@SOC2026!');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -25,11 +25,6 @@ export const Login: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickFill = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
   };
 
   return (
@@ -142,29 +137,7 @@ export const Login: React.FC = () => {
           </button>
         </form>
 
-        {/* Quick credentials */}
-        <div className="mt-7 pt-6" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-          <p className="text-xs text-center font-mono mb-3" style={{ color: 'rgba(148,163,184,0.5)' }}>Quick-Fill Demo Credentials</p>
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { role: 'SOC Admin', roleStyle: { color: '#D8B875' }, u: 'admin', p: 'Admin@SOC2026!' },
-              { role: 'SOC Analyst', roleStyle: { color: '#9B8DF2' }, u: 'analyst', p: 'Analyst@SOC2026!' }
-            ].map(cred => (
-              <button
-                key={cred.u}
-                type="button"
-                onClick={() => handleQuickFill(cred.u, cred.p)}
-                className="py-2.5 px-3 rounded-xl text-left transition-all duration-150"
-                style={{ background: 'rgba(11,16,32,0.7)', border: '1px solid rgba(109,90,230,0.15)' }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(109,90,230,0.4)'; (e.currentTarget as HTMLElement).style.background = 'rgba(109,90,230,0.08)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'rgba(109,90,230,0.15)'; (e.currentTarget as HTMLElement).style.background = 'rgba(11,16,32,0.7)'; }}
-              >
-                <div className="text-xs font-semibold" style={cred.roleStyle}>{cred.role}</div>
-                <div className="text-[10px] font-mono mt-0.5" style={{ color: 'rgba(148,163,184,0.5)' }}>{cred.u} / {cred.p}</div>
-              </button>
-            ))}
-          </div>
-        </div>
+
       </div>
     </div>
   );

@@ -103,8 +103,6 @@ npm run dev
 
 | Role | Username | Password |
 |:---|:---|:---|
-| SOC Admin (Lead Director) | `admin` | `Admin@SOC2026!` |
-| SOC Analyst (Triage) | `analyst` | `Analyst@SOC2026!` |
 
 ---
 

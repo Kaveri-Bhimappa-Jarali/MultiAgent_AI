@@ -1047,7 +1047,7 @@ def test_22_downstream_response_verification_simulated_and_lab(db_session):
     approve_response_action(db_session, action.action_id, approved_by="SOC Admin")
 
     sim_res = execute_response_action(db_session, action.action_id, actor="SOAR Engine", dry_run=True)
-    assert sim_res.status == "SIMULATED"
+    assert sim_res.status == "APPROVED"
 
     ver = db_session.query(VerificationResult).filter(VerificationResult.action_id == action.action_id).first()
     assert ver is not None

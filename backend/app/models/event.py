@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Index
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Index, JSON
 from sqlalchemy.types import TypeDecorator
 from datetime import datetime, timezone
 from app.database import Base
@@ -46,6 +46,9 @@ class SecurityEvent(Base):
     host = Column(String(100), index=True, nullable=True)
     
     # Process & File entities
+    process_id = Column(Integer, nullable=True)
+    parent_process_id = Column(Integer, nullable=True)
+    normalized_fields = Column(JSON, nullable=True)
     process_name = Column(String(255), nullable=True)
     process_path = Column(String(500), nullable=True)
     command_line = Column(Text, nullable=True)

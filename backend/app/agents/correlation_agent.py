@@ -49,6 +49,7 @@ RELATED_EVENT_TYPE_PAIRS: Set[frozenset] = {
     frozenset({"privilege_escalation", "process_execution"}),     # priv esc → exec
     frozenset({"process_execution", "file_access"}),              # malware → file writes
     # Same-type pairs that indicate progression
+    frozenset({"file_transfer"}),                                  # related file responses
     frozenset({"authentication"}),                                # multiple auth events (brute force)
     frozenset({"network_connection"}),                           # port scan (multiple conn)
 }
@@ -94,6 +95,8 @@ def _types_are_related(event_types: Set[str]) -> bool:
     Return True when the observed combination of event types has at least one
     meaningful security relationship defined in RELATED_EVENT_TYPE_PAIRS.
     """
+    aliases = {"endpoint": "process_execution", "network": "network_connection", "network_traffic": "network_connection"}
+    event_types = {aliases.get(kind, kind) for kind in event_types}
     if not event_types:
         return False
     if len(event_types) == 1:
@@ -245,6 +248,12 @@ class CorrelationAgent(BaseAgent):
         clusters: List[Set[str]] = []
 
         def shares_entity(f1_id: str, f2_id: str) -> bool:
+            left, right = finding_events[f1_id], finding_events[f2_id]
+            events = left + right
+            if (not left or not right or not _within_time_window(events, window_seconds)
+                    or not _types_are_related({event.event_type for event in events})
+                    or len({event.is_simulated for event in events}) > 1):
+                return False
             ent1 = finding_entities[f1_id]
             ent2 = finding_entities[f2_id]
 
@@ -255,6 +264,9 @@ class CorrelationAgent(BaseAgent):
             # Direct targeted/compromised username match (e.g. distributed password spray)
             if ent1["users"] and ent2["users"] and (ent1["users"] & ent2["users"]):
                 return True
+
+            if ent1["source_ips"] and ent2["source_ips"]:
+                return False
 
             # Machine / Host-level correlation:
             # If two findings occur on or target the same machine (same host or same destination IP),
@@ -354,21 +366,15 @@ class CorrelationAgent(BaseAgent):
                 "Enterprise Infrastructure"
             )
 
-            # Provenance extraction
-            finding_provenance: Dict[str, Set[str]] = {}
-            for f in cluster_findings:
-                eids = {
-                    str(eid).strip() for eid in (f.source_event_ids or (f.evidence.get("event_ids", []) if isinstance(f.evidence, dict) else []))
-                    if eid and str(eid).strip()
-                }
-                if not eids and f.evidence and isinstance(f.evidence, dict) and f.evidence.get("event_id"):
-                    eids.add(str(f.evidence["event_id"]).strip())
-                finding_provenance[f.finding_id] = eids
-
+            # A finding can corroborate an incident only through existing records.
+            finding_provenance = {
+                fid: {event.event_id for event in finding_events[fid]} for fid in cluster_fids
+            }
             findings_with_provenance = [f for f in cluster_findings if finding_provenance[f.finding_id]]
-            distinct_source_events = {
-                eid for f in findings_with_provenance for eid in finding_provenance[f.finding_id]
-            } | {e.event_id for e in unique_cluster_events}
+            distinct_source_events = {event.event_id for event in unique_cluster_events}
+            if not distinct_source_events:
+                uncorrelated_findings.extend(cluster_fids)
+                continue
 
             # Severity determination
             sev_levels = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}

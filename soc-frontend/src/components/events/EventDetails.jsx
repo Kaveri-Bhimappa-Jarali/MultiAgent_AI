@@ -61,6 +61,10 @@ export function EventDetails({ event, onClose }) {
       )}
       {/* Primary Key Attributes */}
       <div className="space-y-2.5 text-xs">
+        <dl className="space-y-2 rounded-lg border border-slate-800 p-3">
+          <div><dt className="text-slate-400">Reporting host</dt><dd>{event.reportingHost || 'Unavailable'}</dd></div>
+          <div><dt className="text-slate-400">Origin</dt><dd>{event.isSimulated ? 'Simulation' : event.origin || 'Unavailable'}</dd></div>
+        </dl>
         <div className="flex justify-between items-center py-1.5 border-b border-[#161f2e]">
           <span className="text-slate-400 font-medium">Event ID:</span>
           <span className="font-mono font-bold text-purple-300 bg-purple-950/40 px-2 py-0.5 rounded border border-purple-800/40">
@@ -114,7 +118,7 @@ export function EventDetails({ event, onClose }) {
             <span>Network Information</span>
           </div>
           <div className="text-xs font-mono text-cyan-300 break-all">
-            {event.networkInfo || 'TCP : 22 (SSH)'}
+            {event.networkInfo || 'Unavailable'}
           </div>
         </div>
 
@@ -124,7 +128,7 @@ export function EventDetails({ event, onClose }) {
             <span>Authentication Information</span>
           </div>
           <div className="text-xs font-mono text-purple-200 break-all">
-            {event.authInfo || 'User: admin (Authentication Failure)'}
+            {event.authInfo || 'Unavailable'}
           </div>
         </div>
       </div>

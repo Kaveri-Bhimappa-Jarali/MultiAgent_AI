@@ -328,7 +328,7 @@ def analyze_threat_findings(
     prompt_text = f"Analyze the following security detection telemetry and output JSON verdict:\n{json.dumps(context_data, indent=2)}"
 
     # 3. Query Gemini API, fallback to local cybersecurity reasoning engine
-    llm_verdict = _call_gemini_api(prompt_text)
+    llm_verdict = _call_gemini_api(prompt_text) if settings.LLM_PROVIDER == "gemini" and not settings.SOC_DOCKER_LAB else None
     engine_used = "Gemini-2.5-Flash" if llm_verdict else "Local-Cyber-Reasoning-Engine"
 
     if not llm_verdict:
@@ -338,61 +338,38 @@ def analyze_threat_findings(
     llm_verdict["analyzed_at"] = datetime.now(timezone.utc).isoformat()
     llm_verdict["findings_count"] = len(findings) + len(agent_findings_data)
 
-    # 4. Determine Response Action & Automation Policy
-    is_high_confidence = llm_verdict.get("is_high_confidence_attack", False)
+    # Analysis can recommend an action. Explicit operator approval and dispatch are separate.
     severity = llm_verdict.get("severity", "MEDIUM")
-    confidence = float(llm_verdict.get("confidence", 0.0))
-    action_type = llm_verdict.get("recommended_action", "BLOCK_IP")
-    target_value = llm_verdict.get("target_value", event.source_ip if event else (incident.affected_ips[0] if incident and incident.affected_ips else "10.0.0.19"))
+    confidence = llm_verdict.get("confidence")
+    action_type = llm_verdict.get("recommended_action") or "REVIEW"
+    target_value = llm_verdict.get("target_value") or (event.source_ip if event else None)
+    if not target_value and incident and incident.affected_ips:
+        target_value = incident.affected_ips[0]
+    inc_id = incident.incident_id if incident else None
+    response_action = None
+    actionable = {"BLOCK_IP", "DISABLE_USER", "ISOLATE_HOST", "ISOLATE_ENDPOINT"}
+    if inc_id and target_value and action_type in actionable:
+        response_action = db.query(ResponseAction).filter_by(
+            incident_id=inc_id, action_type=action_type, target_value=target_value, status="PENDING_APPROVAL"
+        ).first()
+        if response_action is None:
+            response_action = ResponseAction(
+                action_id=f"ACT-LLM-{uuid.uuid4().hex[:6].upper()}",
+                incident_id=inc_id, action_type=action_type,
+                target_type="IP" if action_type == "BLOCK_IP" else "USER" if action_type == "DISABLE_USER" else "ENDPOINT",
+                target_value=target_value,
+                reason=f"{engine_used}: {llm_verdict.get('summary') or 'Review observed evidence.'}",
+                expected_effect=f"Proposed {action_type} for {target_value}, subject to review.",
+                status="PENDING_APPROVAL", is_dry_run=True, requires_approval=True,
+            )
+            db.add(response_action)
 
-    auto_contain_threshold = settings.DEFAULT_RISK_THRESHOLD_AUTO_CONTAIN  # 85
-    risk_score = incident.risk_score if incident else (88 if severity == "CRITICAL" else (75 if severity == "HIGH" else 45))
-
-    should_auto_execute = (
-        (severity == "CRITICAL" and confidence >= 0.85) or
-        (severity == "HIGH" and confidence >= 0.90) or
-        (risk_score >= auto_contain_threshold)
-    )
-
-    action_id = f"ACT-LLM-{uuid.uuid4().hex[:6].upper()}"
-    inc_id = incident.incident_id if incident else (f"INC-{datetime.now(timezone.utc).strftime('%Y%m')}-TEMP")
-
-    response_action = ResponseAction(
-        action_id=action_id,
-        incident_id=inc_id,
-        action_type=action_type,
-        target_type="IP" if "IP" in action_type else ("HOST" if "HOST" in action_type else "USER"),
-        target_value=target_value,
-        reason=f"LLM [{engine_used}] verdict: {llm_verdict.get('summary')} ({llm_verdict.get('attack_type')})",
-        expected_effect=f"Autonomous containment: {action_type} applied to {target_value}.",
-        status="EXECUTED" if should_auto_execute else "PENDING_APPROVAL",
-        is_dry_run=not should_auto_execute,
-        requires_approval=not should_auto_execute,
-        approved_by="Autonomous SOAR Agent (LLM-Gated)" if should_auto_execute else None,
-        approved_at=datetime.now(timezone.utc) if should_auto_execute else None,
-        created_at=datetime.now(timezone.utc)
-    )
-
-    if should_auto_execute:
-        response_action.execution_result = {
-            "mode": "AUTONOMOUS_CONTAINMENT",
-            "enforced_by": "Autonomous SOAR Engine",
-            "confidence": confidence,
-            "severity": severity,
-            "reason": llm_verdict.get("summary"),
-            "dispatched_at": datetime.now(timezone.utc).isoformat()
-        }
-        llm_verdict["response_status"] = "AUTONOMOUSLY_CONTAINED"
-        llm_verdict["action_taken"] = f"AUTO_EXECUTED: {action_type} on {target_value}"
-    else:
-        llm_verdict["response_status"] = "AWAITING_ANALYST_APPROVAL"
-        llm_verdict["action_taken"] = f"PENDING_APPROVAL: {action_type} on {target_value} (Allow/Deny)"
-
+    action_id = response_action.action_id if response_action else None
+    llm_verdict["response_status"] = "AWAITING_ANALYST_APPROVAL" if action_id else "NO_ACTION_PROPOSED"
+    llm_verdict["action_taken"] = "NONE"
     llm_verdict["action_id"] = action_id
     llm_verdict["action_type"] = action_type
     llm_verdict["target_value"] = target_value
-
-    db.add(response_action)
 
     # 5. Save LLM Conclusion & Root Cause Synthesis directly into incident.ai_summary
     if incident:
@@ -400,7 +377,7 @@ def analyze_threat_findings(
         rca = llm_verdict.get("rca_answers") or {}
         merged_summary = {
             **existing_summary,
-            "verdict": llm_verdict.get("verdict", "CONFIRMED_ATTACK"),
+            "verdict": llm_verdict.get("verdict", "OBSERVATION"),
             "summary": llm_verdict.get("summary"),
             "reasoning": llm_verdict.get("reasoning"),
             "attack_type": llm_verdict.get("attack_type"),
@@ -408,18 +385,18 @@ def analyze_threat_findings(
             "recommended_action": llm_verdict.get("recommended_action"),
             "engine": engine_used,
             "what_happened": rca.get("what_happened") or llm_verdict.get("summary") or existing_summary.get("what_happened"),
-            "affected_systems_and_accounts": rca.get("which_asset_was_affected") or existing_summary.get("affected_systems_and_accounts") or f"Host(s): {', '.join(incident.affected_hosts or [target_value])}",
-            "how_did_it_begin": rca.get("what_initiated_the_activity") or existing_summary.get("how_did_it_begin") or f"Inbound activity from {target_value}",
+            "affected_systems_and_accounts": rca.get("which_asset_was_affected") or existing_summary.get("affected_systems_and_accounts") or f"Host(s): {', '.join(incident.affected_hosts or [target_value or 'Unavailable'])}",
+            "how_did_it_begin": rca.get("what_initiated_the_activity") or existing_summary.get("how_did_it_begin") or "Initiating activity unavailable.",
             "what_was_the_impact": rca.get("what_was_the_impact") or existing_summary.get("what_was_the_impact") or f"Severity {incident.severity} (Risk {incident.risk_score}/100) on target infrastructure.",
             "likely_attack_sequence": llm_verdict.get("likely_attack_sequence") or existing_summary.get("likely_attack_sequence") or incident.title,
             "next_steps": rca.get("remediation_steps") or existing_summary.get("next_steps") or [
-                f"Autonomous SOAR Policy: {action_type} on {target_value}",
+                "Review the documented evidence before approving a response.",
                 f"Verify service integrity and quarantine status on affected nodes"
             ],
             "evidence_supporting": existing_summary.get("evidence_supporting") or [
                 f"Correlated {len(agent_findings_data)} findings across {len(incident.participating_agents or [])} specialized agents",
                 f"Adversary origin: {target_value}",
-                f"Target machine: {', '.join(incident.affected_hosts or ['vm-endpoint-01'])}"
+                f"Reported hosts: {', '.join(incident.affected_hosts or ['Unavailable'])}"
             ],
             "generated_at": datetime.now(timezone.utc).isoformat()
         }
@@ -435,12 +412,12 @@ def analyze_threat_findings(
         target_type="INCIDENT" if incident else "EVENT",
         target_id=inc_id,
         details={
-            "verdict": llm_verdict["verdict"],
-            "attack_type": llm_verdict["attack_type"],
+            "verdict": llm_verdict.get("verdict"),
+            "attack_type": llm_verdict.get("attack_type"),
             "confidence": confidence,
             "severity": severity,
             "action_id": action_id,
-            "auto_executed": should_auto_execute
+            "auto_executed": False
         }
     )
 
@@ -455,7 +432,7 @@ def analyze_threat_findings(
             "status": response_action.status,
             "requires_approval": response_action.requires_approval,
             "reason": response_action.reason
-        }
+        } if response_action else None
     })
 
     if incident:

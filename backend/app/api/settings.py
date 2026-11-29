@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.audit import AuditLog
 from app.config import settings
 from app.services.time_utils import utc_isoformat
+from app.services.auth_service import get_current_user, require_soc_admin
 
 router = APIRouter(prefix="/settings", tags=["Settings & Policies"])
 
@@ -23,12 +24,12 @@ runtime_policies = {
 def get_policies():
     return runtime_policies
 
-@router.put("/policies")
+@router.put("/policies", dependencies=[Depends(require_soc_admin)])
 def update_policies(new_policies: Dict[str, Any] = Body(...)):
     runtime_policies.update(new_policies)
     return runtime_policies
 
-@router.get("/audit-logs")
+@router.get("/audit-logs", dependencies=[Depends(get_current_user)])
 def get_audit_logs(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     logs = db.query(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit).all()
     return [

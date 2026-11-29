@@ -221,6 +221,10 @@ def run_realtime_flow_inference(flow_dict: Dict[str, Any]) -> Dict[str, Any]:
                 row.append(float(default_val))
                 missing_features.append(f)
 
+    observed_fraction = 1 - len(missing_features) / len(feature_names)
+    if observed_fraction < 0.5:
+        return {"ml_evaluated": False, "observed_feature_fraction": observed_fraction,
+                "reason": "Fewer than half of the model features were observed."}
     arr = np.array(row, dtype=float).reshape(1, -1)
     try:
         scaled = scaler.transform(arr)

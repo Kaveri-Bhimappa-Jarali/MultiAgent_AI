@@ -64,7 +64,7 @@ def create_simulation_verification(
     )
     no_dispatch = direct_simulation or guest_simulation
     simulation_recorded = (
-        action.status == "SIMULATED"
+        action.status in {"APPROVED", "SIMULATED"}
         and details.get("is_simulation") is True
         and details.get("actual_system_changes") is False
     )
@@ -118,7 +118,7 @@ def create_and_run_verification(db: Session, action_id: str, incident_id: str) -
     if not action:
         return None
 
-    if action.status == "SIMULATED":
+    if action.status == "SIMULATED" or (action.status == "APPROVED" and (action.execution_result or {}).get("is_simulation") is True):
         latest_simulation = (
             db.query(VerificationResult)
             .filter(
@@ -204,6 +204,8 @@ def create_and_run_verification(db: Session, action_id: str, incident_id: str) -
         target = action.target_value
         subsequent_events = db.query(SecurityEvent).filter(
             SecurityEvent.timestamp >= execution_time,
+            SecurityEvent.is_simulated.is_(False),
+            SecurityEvent.source_identifier.startswith(f"{vm_action.vm_id}:", autoescape=True),
             (
                 (SecurityEvent.source_ip == target)
                 | (SecurityEvent.destination_ip == target)

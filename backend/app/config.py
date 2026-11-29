@@ -1,15 +1,17 @@
 from pydantic_settings import BaseSettings
+from pydantic import Field
+from secrets import token_hex
 from typing import List
 import os
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Multi-Agent AI Security Operations Center (SOC)"
     API_V1_STR: str = "/api"
-    SECRET_KEY: str = "SOC_ENTERPRISE_ROYAL_SECRET_KEY_CHANGE_IN_PRODUCTION_9921"
+    SECRET_KEY: str = Field(default_factory=lambda: token_hex(32))
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
-    DEFAULT_ADMIN_PASSWORD: str = "Admin@SOC2026!"
-    DEFAULT_ANALYST_PASSWORD: str = "Analyst@SOC2026!"
+    DEFAULT_ADMIN_PASSWORD: str = ""
+    DEFAULT_ANALYST_PASSWORD: str = ""
     
     # Database
     DATABASE_URL: str = "sqlite:///./soc_enterprise.db"
@@ -35,6 +37,7 @@ class Settings(BaseSettings):
 
     # Physical LAN collection
     SOC_PHYSICAL_LAB: bool = False
+    SOC_DOCKER_LAB: bool = False
     SOC_PHYSICAL_VICTIM_IP: str = ""
     SOC_PHYSICAL_VICTIM_KEY: str = ""
     SOC_PHYSICAL_ATTACKER_IP: str = ""
@@ -62,6 +65,7 @@ class Settings(BaseSettings):
     ATTACK_SIMULATION_ALLOWED_TARGETS: str = "10.0.0.12"
 
     class Config:
+        env_ignore_empty = True
         env_file = (".env", "backend/.env", "../.env")
         extra = "allow"
 

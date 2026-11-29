@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import { api } from '../api/client'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 
 export function Detections() {
+  const canTune = useOutletContext()?.user?.role === "SOC Admin"
   const [tab, setTab] = useState('findings')
   const [rules, setRules] = useState([])
   const [findings, setFindings] = useState([])
@@ -142,7 +144,7 @@ export function Detections() {
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          Detection Rules Engine ({rules.length || 12})
+          Detection Rules Engine ({rules.length})
         </button>
       </div>
 
@@ -229,7 +231,7 @@ export function Detections() {
 
               <div className="mt-4 pt-3 border-t border-[#182130] flex items-center justify-between">
                 <button
-                  onClick={() => handleToggleRule(rule)}
+                  disabled={!canTune} onClick={() => handleToggleRule(rule)}
                   className={`px-3 py-1 rounded-xl text-xs font-mono font-bold transition-all ${
                     rule.enabled
                       ? 'bg-emerald-950/40 text-emerald-300 border border-emerald-500/30'
@@ -240,7 +242,7 @@ export function Detections() {
                 </button>
 
                 <button
-                  onClick={() => setTuningRule(rule)}
+                  disabled={!canTune} onClick={() => setTuningRule(rule)}
                   className="px-3 py-1 rounded-xl bg-[#090d16] hover:bg-slate-800 border border-[#1e2736] text-slate-300 text-xs font-mono flex items-center gap-1.5 transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 text-purple-400" />

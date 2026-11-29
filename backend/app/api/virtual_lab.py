@@ -49,6 +49,7 @@ def list_vm_nodes(db: Session = Depends(get_db)):
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "physical_lab": settings.SOC_PHYSICAL_LAB,
+        "deployment_mode": "docker" if settings.SOC_DOCKER_LAB else "physical" if settings.SOC_PHYSICAL_LAB else "vm",
         "nodes": [node for node in get_lab_nodes_status(db)
                   if not settings.SOC_PHYSICAL_LAB or node["role"] in {"ENDPOINT", "ATTACKER"}]
     }

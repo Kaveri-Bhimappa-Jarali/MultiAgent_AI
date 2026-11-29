@@ -21,9 +21,6 @@ echo =========================================================================
 echo    Enhanced SOC Dashboard launched successfully!
 echo    - Web UI: http://localhost:5173
 echo    - Backend API & Docs: http://127.0.0.1:8000/docs
-echo    Default Login:
-echo      Username: admin
-echo      Password: Admin@SOC2026!
 echo =========================================================================
 pause
 

@@ -54,7 +54,10 @@ def seed_default_vm_nodes(db: Session):
             if node_id not in physical:
                 continue
             address, key = physical[node_id]
-            name = "Victim workstation" if node_info["role"] == "ENDPOINT" else "Attacker workstation"
+            if settings.SOC_DOCKER_LAB:
+                name = "Victim container" if node_info["role"] == "ENDPOINT" else "Client container"
+            else:
+                name = "Victim workstation" if node_info["role"] == "ENDPOINT" else "Attacker workstation"
             node_info = dict(node_info, ip_address=address, api_key=key, name=name, active_collectors=[], os_info="Awaiting heartbeat")
         existing = db.query(VMNode).filter(VMNode.vm_id == node_info["vm_id"]).first()
         if existing and physical is not None:
@@ -155,6 +158,9 @@ def ingest_vm_telemetry(
             protocol=item.get("protocol", "TCP"),
             username=item.get("username"),
             host=item.get("host") or (node.name if node else "VM-GUEST"),
+            process_id=item.get("process_id"),
+            parent_process_id=item.get("parent_process_id"),
+            normalized_fields=item.get("normalized_fields"),
             process_name=item.get("process_name"),
             command_line=item.get("command_line"),
             file_path=item.get("file_path"),

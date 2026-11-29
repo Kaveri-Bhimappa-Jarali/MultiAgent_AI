@@ -134,15 +134,12 @@ class MultiAgentSOCEngine:
                     # Trigger LLM Threat Reasoning on correlated incident findings
                     try:
                         from app.services.llm_service import analyze_threat_findings
-                        llm_verdict = analyze_threat_findings(
+                        analyze_threat_findings(
                             self.db,
                             findings=[],
                             event=None,
                             incident=inc
                         )
-                        if llm_verdict.get("response_status") == "AUTONOMOUSLY_CONTAINED":
-                            inc.response_status = "AUTONOMOUSLY_CONTAINED"
-                            inc.status = "CONTAINED"
                         self.db.commit()
                     except Exception as e:
                         print(f"[Orchestrator] LLM reasoning warning: {e}")
@@ -333,15 +330,12 @@ class MultiAgentSOCEngine:
                     # Trigger LLM Threat Reasoning on correlated incident findings
                     try:
                         from app.services.llm_service import analyze_threat_findings
-                        llm_verdict = analyze_threat_findings(
+                        analyze_threat_findings(
                             self.db,
                             findings=findings or [],
                             event=event,
                             incident=inc
                         )
-                        if llm_verdict.get("response_status") == "AUTONOMOUSLY_CONTAINED":
-                            inc.response_status = "AUTONOMOUSLY_CONTAINED"
-                            inc.status = "CONTAINED"
                         self.db.commit()
                     except Exception as llm_err:
                         print(f"[Orchestrator] LLM reasoning warning: {llm_err}")

@@ -21,7 +21,7 @@ export function IngestionHealth() {
   const [pipeline, setPipeline] = useState(null)
   const [collectors, setCollectors] = useState([])
   const [loading, setLoading] = useState(true)
-  const [streamActive, setStreamActive] = useState(true)
+  const [streamActive, setStreamActive] = useState(false)
   const [streamSpeed, setStreamSpeed] = useState(1)
   const [manualEvent, setManualEvent] = useState({
     event_type: 'network',
@@ -34,31 +34,20 @@ export function IngestionHealth() {
   })
   const [ingestStatus, setIngestStatus] = useState(null)
 
-  const defaultCollectors = [
-    { id: 'scapy_sniffer', name: 'Scapy Packet Flow Sniffer', type: 'network', status: 'RUNNING', events_captured: 4210 },
-    { id: 'syslog_collector', name: 'Syslog UDP Listener (:514)', type: 'syslog', status: 'RUNNING', events_captured: 1280 },
-    { id: 'file_watcher', name: 'Filesystem Integrity Watcher', type: 'endpoint', status: 'RUNNING', events_captured: 340 },
-    { id: 'vm_daemons', name: 'Virtual Node Telemetry Daemons', type: 'vm', status: 'RUNNING', events_captured: 5890 }
-  ]
+  const [loadError, setLoadError] = useState('')
 
   const fetchData = async () => {
     try {
       setLoading(true)
       const [pipe, coll] = await Promise.all([
-        api.getPipelineHealth().catch(() => ({
-          queue_depth: 14,
-          queue_capacity: 10000,
-          events_per_sec: 24.5,
-          total_ingested: 14200,
-          dropped_events: 0,
-          avg_latency_ms: 18.2
-        })),
-        api.getCollectorsHealth().catch(() => defaultCollectors)
+        api.getPipelineHealth(),
+        api.getCollectorsHealth()
       ])
-      setPipeline(pipe)
-      setCollectors(coll && coll.length > 0 ? coll : defaultCollectors)
+      setPipeline(pipe.queue || null)
+      setCollectors(Array.isArray(coll?.collectors) ? coll.collectors : Array.isArray(coll) ? coll : [])
+      setLoadError('')
     } catch (err) {
-      console.error('Failed to load ingestion health', err)
+      setLoadError(err.message)
     } finally {
       setLoading(false)
     }
@@ -90,7 +79,7 @@ export function IngestionHealth() {
     e.preventDefault()
     try {
       setIngestStatus('Ingesting...')
-      await api.ingestEvent(manualEvent)
+      await api.ingestEvent({ ...manualEvent, is_simulated: true, source_type: "MANUAL_DEMO" })
       setIngestStatus('Event successfully ingested and queued for evaluation!')
       setTimeout(() => setIngestStatus(null), 3500)
       await fetchData()
@@ -135,36 +124,37 @@ export function IngestionHealth() {
         </div>
       </div>
 
+      {loadError && <p role="alert" className="text-sm text-amber-200">{loadError}</p>}
       {/* Pipeline Metrics KPI */}
       {pipeline && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-[#0d121c] border border-[#1e2736]">
-            <span className="text-[10px] font-mono uppercase text-slate-400">Queue Depth / Max</span>
+            <span className="text-[10px] font-mono uppercase text-slate-400">Queue depth</span>
             <div className="text-2xl font-black text-cyan-400 mt-1 font-mono">
-              {pipeline.queue_depth || 12} / {pipeline.queue_capacity || 10000}
+              {pipeline.queue_depth ?? "—"}
             </div>
             <div className="text-[10px] text-slate-500 mt-0.5">Asynchronous buffer depth</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#0d121c] border border-[#1e2736]">
-            <span className="text-[10px] font-mono uppercase text-slate-400">Processing Ingress Rate</span>
+            <span className="text-[10px] font-mono uppercase text-slate-400">Processing rate</span>
             <div className="text-2xl font-black text-emerald-400 mt-1 font-mono">
-              {pipeline.events_per_sec || 24.5} eps
+              {pipeline.events_processed_per_minute ?? "—"} / min
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Events processed / sec</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">Events processed per minute</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#0d121c] border border-[#1e2736]">
-            <span className="text-[10px] font-mono uppercase text-slate-400">Ingestion Latency</span>
+            <span className="text-[10px] font-mono uppercase text-slate-400">Detection latency</span>
             <div className="text-2xl font-black text-purple-400 mt-1 font-mono">
-              {pipeline.avg_latency_ms || 18.2} ms
+              {pipeline.avg_detection_latency_ms ?? "—"} ms
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">SLA: $\le 100$ ms</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">Average measured detection time</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#0d121c] border border-[#1e2736]">
-            <span className="text-[10px] font-mono uppercase text-slate-400">Dropped Events</span>
+            <span className="text-[10px] font-mono uppercase text-slate-400">Processing failures</span>
             <div className="text-2xl font-black text-white mt-1 font-mono">
-              {pipeline.dropped_events || 0}
+              {pipeline.total_failed ?? "—"}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Zero backpressure loss</div>
+            <div className="text-[10px] text-slate-500 mt-0.5">Reported by the event worker</div>
           </div>
         </div>
       )}
@@ -176,29 +166,29 @@ export function IngestionHealth() {
             <Radio className="w-4 h-4 text-purple-400" />
             <span>Active Telemetry Ingestion Collectors</span>
           </h2>
-          <span className="text-xs font-mono text-emerald-400">4 Collectors Active</span>
+          <span className="text-xs font-mono text-emerald-400">{collectors.filter(collector => collector.is_running).length} collectors running</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {collectors.map((col) => (
             <div
-              key={col.id}
+              key={col.collector_id || col.id}
               className="p-4 rounded-xl bg-[#090d16] border border-[#1e2736] flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono text-purple-400 text-xs font-bold uppercase">{col.type}</span>
+                  <span className="font-mono text-purple-400 text-xs font-bold uppercase">{col.collector_type || col.type}</span>
                   <Badge type={col.status === 'RUNNING' ? 'resolved' : 'block'}>{col.status}</Badge>
                 </div>
                 <h3 className="font-bold text-white text-xs">{col.name}</h3>
                 <div className="text-[11px] text-slate-400 mt-2 font-mono">
-                  Captured: <span className="text-cyan-400 font-semibold">{col.events_captured || 0}</span> events
+                  Captured: <span className="text-cyan-400 font-semibold">{col.events_collected ?? col.events_captured ?? "—"}</span> events
                 </div>
               </div>
 
               <div className="mt-4 pt-3 border-t border-[#182130] flex justify-end">
                 <button
-                  onClick={() => handleToggleCollector(col.id)}
+                  onClick={() => handleToggleCollector(col.collector_id || col.id)}
                   className={`px-3 py-1 rounded-lg text-xs font-mono transition-colors ${
                     col.status === 'RUNNING'
                       ? 'bg-rose-950/40 text-rose-300 border border-rose-500/30 hover:bg-rose-900/40'

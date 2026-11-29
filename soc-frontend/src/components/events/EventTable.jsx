@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { Filter, RefreshCw, GitMerge, Radio } from 'lucide-react'
 
 const CATEGORIES = ['All', 'Authentication', 'Network', 'Web Attack', 'Endpoint', 'Data Access']
-const STATUS_OPTIONS = ['All', 'New', 'Correlated']
+const STATUS_OPTIONS = ['All', 'PENDING', 'PROCESSING', 'PROCESSED', 'FAILED']
 
 export function EventTable({ events = [], selectedEvent = null, onSelectEvent }) {
   const [search, setSearch] = useState('')
@@ -22,7 +22,9 @@ export function EventTable({ events = [], selectedEvent = null, onSelectEvent })
         String(evt.type || '').toLowerCase().includes(query) ||
         String(evt.source || '').toLowerCase().includes(query) ||
         String(evt.destination || '').toLowerCase().includes(query) ||
-        String(evt.category || '').toLowerCase().includes(query)
+        String(evt.category || '').toLowerCase().includes(query) ||
+        String(evt.reportingHost || '').toLowerCase().includes(query) ||
+        String(evt.fileTransfer?.path || '').toLowerCase().includes(query)
 
       return matchCat && matchStatus && matchSearch
     })
@@ -43,7 +45,7 @@ export function EventTable({ events = [], selectedEvent = null, onSelectEvent })
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Category Filter */}
-          <div className="flex items-center gap-1 bg-[#090d16] border border-[#1e2736] p-1 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 bg-[#090d16] border border-[#1e2736] p-1 rounded-xl">
             {CATEGORIES.map(cat => (
               <button
                 key={cat}
@@ -60,7 +62,7 @@ export function EventTable({ events = [], selectedEvent = null, onSelectEvent })
           </div>
 
           {/* Status Filter */}
-          <div className="flex items-center gap-1 bg-[#090d16] border border-[#1e2736] p-1 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 bg-[#090d16] border border-[#1e2736] p-1 rounded-xl">
             {STATUS_OPTIONS.map(st => (
               <button
                 key={st}

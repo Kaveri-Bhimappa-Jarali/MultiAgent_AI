@@ -19,6 +19,9 @@ class SecurityEventBase(BaseModel):
     protocol: Optional[str] = None
     username: Optional[str] = None
     host: Optional[str] = None
+    process_id: Optional[int] = None
+    parent_process_id: Optional[int] = None
+    normalized_fields: Optional[dict[str, Any]] = None
     process_name: Optional[str] = None
     process_path: Optional[str] = None
     command_line: Optional[str] = None

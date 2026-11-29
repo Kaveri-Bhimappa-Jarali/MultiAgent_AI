@@ -209,8 +209,6 @@ Access the dashboard at **[http://localhost:3000](http://localhost:3000)** and s
 
 | Role | Username | Password | Privileges |
 | :--- | :--- | :--- | :--- |
-| **SOC Admin** | `admin` | `Admin@SOC2026!` | Full administrative access, rule tuning, manual containment execution |
-| **SOC Analyst** | `analyst` | `Analyst@SOC2026!` | Triage view, incident investigation, simulation dry-runs |
 
 *(Quick-Fill buttons are embedded on the login page for convenience during evaluation).*
 

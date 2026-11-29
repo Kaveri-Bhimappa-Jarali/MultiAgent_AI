@@ -184,7 +184,7 @@ def test_response_workflow_and_verification(db_session):
         assert approved.status == "APPROVED"
 
         executed = execute_response_action(db_session, action.action_id, actor="SOAR Engine", dry_run=True)
-        assert executed.status == "SIMULATED"
+        assert executed.status == "APPROVED"
 
         ver = create_and_run_verification(db_session, action.action_id, inc.incident_id)
         assert ver.verification_status == "SIMULATED"

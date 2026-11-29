@@ -24,6 +24,9 @@ from app.models.response import ResponseAction
 from app.models.incident import Incident
 from app.models.vm_node import VMNode, VMAction
 from app.services.audit_service import log_audit_entry
+from app.models.audit import AuditLog
+from app.services.broadcaster import broadcaster
+from app.config import settings
 
 
 SIMULATABLE_ACTIONS = {
@@ -34,28 +37,38 @@ SIMULATABLE_ACTIONS = {
 }
 
 
-def approve_response_action(db: Session, action_id: str, approved_by: str) -> ResponseAction:
-    action = db.query(ResponseAction).filter(ResponseAction.action_id == action_id).first()
+DECISION_STATES = {"RECOMMENDED", "PENDING_APPROVAL", "SIMULATED"}
+
+
+def decide_response_action(db: Session, action_id: str, actor: str, approve: bool, reason: str = "") -> ResponseAction:
+    action = db.query(ResponseAction).filter_by(action_id=action_id).first()
     if not action:
-        raise HTTPException(status_code=404, detail=f"Response action {action_id} not found")
-
-    if action.status not in ["RECOMMENDED", "PENDING_APPROVAL", "SIMULATED"]:
-        raise HTTPException(status_code=400, detail=f"Cannot approve action currently in '{action.status}' state")
-
-    action.status = "APPROVED"
-    action.approved_by = approved_by
-    action.approved_at = datetime.now(timezone.utc)
+        raise HTTPException(404, f"Response action {action_id} not found")
+    now = datetime.now(timezone.utc)
+    decision = "APPROVED" if approve else "DENIED"
+    values = {"status": decision}
+    if approve:
+        values.update(approved_by=actor, approved_at=now)
+    else:
+        values["execution_result"] = {"decision": decision, "reason": reason, "denied_by": actor,
+                                      "denied_at": now.isoformat(), "execution_dispatched": False}
+    changed = db.query(ResponseAction).filter(ResponseAction.action_id == action_id,
+                                             ResponseAction.status.in_(DECISION_STATES)).update(values)
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(409, "This response action has already been decided or dispatched")
+    db.add(AuditLog(actor=actor, action="APPROVE_RESPONSE_ACTION" if approve else "DENY_RESPONSE_ACTION",
+                    target_type="RESPONSE_ACTION", target_id=action_id,
+                    details={"decision": decision, "reason": reason, "incident_id": action.incident_id,
+                             "action_type": action.action_type, "target": action.target_value}))
     db.commit()
-
-    log_audit_entry(
-        db,
-        actor=approved_by,
-        action="APPROVE_RESPONSE_ACTION",
-        target_type="RESPONSE_ACTION",
-        target_id=action_id,
-        details={"incident_id": action.incident_id, "action_type": action.action_type, "target": action.target_value}
-    )
+    db.refresh(action)
+    broadcaster.publish_sync("RESPONSE_ACTION_UPDATED", {"action_id": action_id, "status": decision, "actor": actor})
     return action
+
+
+def approve_response_action(db: Session, action_id: str, approved_by: str, reason: str = "") -> ResponseAction:
+    return decide_response_action(db, action_id, approved_by, True, reason)
 
 
 def simulate_response_action(db: Session, action_id: str, actor: str) -> ResponseAction:
@@ -77,9 +90,8 @@ def simulate_response_action(db: Session, action_id: str, actor: str) -> Respons
     incident = db.query(Incident).filter(Incident.incident_id == action.incident_id).first()
     incident_status = incident.status if incident else None
     simulated_at = datetime.now(timezone.utc)
-    action.status = "SIMULATED"
-    action.is_dry_run = True
-    action.execution_result = {
+    original_status = action.status
+    simulation = {
         "simulation_status": "SIMULATED",
         "is_simulation": True,
         "actual_system_changes": False,
@@ -92,6 +104,14 @@ def simulate_response_action(db: Session, action_id: str, actor: str) -> Respons
         "proposed_action": proposed_action,
         "expected_result": action.expected_effect,
     }
+    changed = db.query(ResponseAction).filter_by(action_id=action_id, status=original_status).update({
+        "status": "APPROVED" if original_status == "APPROVED" else "SIMULATED",
+        "is_dry_run": True,
+        "execution_result": simulation,
+    })
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(409, "Response state changed while preparing the simulation")
     db.commit()
     db.refresh(action)
 
@@ -123,6 +143,10 @@ def execute_response_action(db: Session, action_id: str, actor: str, dry_run: Op
     if effective_dry_run:
         return simulate_response_action(db, action_id, actor)
 
+    if settings.SOC_DOCKER_LAB:
+        raise HTTPException(409, "Docker lab collectors are telemetry-only. Use simulation to inspect the proposed effect.")
+    if action.status in {"DENIED", "DISMISSED", "PENDING_VERIFICATION", "EXECUTED", "VERIFIED", "ROLLED_BACK"}:
+        raise HTTPException(409, f"Cannot dispatch response in '{action.status}' state")
     if action.requires_approval and action.status != "APPROVED":
         raise HTTPException(status_code=403, detail=f"Action requires prior SOC analyst approval before execution (Current: {action.status})")
 

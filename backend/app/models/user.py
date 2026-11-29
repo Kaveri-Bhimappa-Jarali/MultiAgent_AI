@@ -14,3 +14,11 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     last_login = Column(DateTime, nullable=True)
+    credential_managed = Column(Boolean, default=False, server_default="0", nullable=False)
+
+
+class RevokedSession(Base):
+    __tablename__ = "revoked_sessions"
+
+    token_id = Column(String(32), primary_key=True)
+    expires_at = Column(DateTime, nullable=False, index=True)

@@ -9,6 +9,12 @@ def ensure_event_processed_at_column(engine: Engine) -> None:
 def ensure_schema_migrations(engine: Engine) -> None:
     inspector = inspect(engine)
 
+    if inspector.has_table("users"):
+        columns = {column["name"] for column in inspector.get_columns("users")}
+        if "credential_managed" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE users ADD COLUMN credential_managed BOOLEAN NOT NULL DEFAULT FALSE"))
+
     # 1. security_events: processed_at
     if inspector.has_table("security_events"):
         columns = {column["name"] for column in inspector.get_columns("security_events")}
@@ -18,6 +24,12 @@ def ensure_schema_migrations(engine: Engine) -> None:
                 connection.execute(
                     text(f"ALTER TABLE security_events ADD COLUMN processed_at {timestamp_type}")
                 )
+
+        with engine.begin() as connection:
+            for name, sql_type in (("process_id", "INTEGER"), ("parent_process_id", "INTEGER"),
+                                   ("normalized_fields", "JSON")):
+                if name not in columns:
+                    connection.execute(text(f"ALTER TABLE security_events ADD COLUMN {name} {sql_type}"))
 
     # 2. agent_findings: incident_id, source_event_ids
     if inspector.has_table("agent_findings"):

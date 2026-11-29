@@ -7,13 +7,12 @@ import { Inbox, Radio, Shield, Zap } from 'lucide-react'
 
 export function Events() {
   const { events, isSimulating, toggleSimulation } = useLiveEvents()
-  const [selectedEvent, setSelectedEvent] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
+  const selectedEvent = events.find(event => event.id === selectedId) || null
 
   useEffect(() => {
-    if (!selectedEvent && events && events.length > 0) {
-      setSelectedEvent(events[0])
-    }
-  }, [events, selectedEvent])
+    if (selectedId === null && events.length > 0) setSelectedId(events[0].id)
+  }, [events, selectedId])
 
   return (
     <div className="p-4 lg:p-8 space-y-6">
@@ -42,7 +41,7 @@ export function Events() {
             className="flex items-center gap-2"
           >
             <span className={`w-2 h-2 rounded-full ${isSimulating ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
-            <span>{isSimulating ? 'Live Ingest: Running' : 'Simulation: Paused'}</span>
+            <span>{isSimulating ? 'Local simulation enabled' : 'Enable local simulation'}</span>
           </Button>
 
           <span className="text-xs font-mono text-purple-400 bg-[#0d121c] border border-[#1e2736] px-3 py-1.5 rounded-lg hidden sm:block">
@@ -57,14 +56,14 @@ export function Events() {
           <EventTable
             events={events}
             selectedEvent={selectedEvent}
-            onSelectEvent={setSelectedEvent}
+            onSelectEvent={event => setSelectedId(event.id)}
           />
         </div>
 
         <div className="lg:col-span-1">
           <EventDetails
             event={selectedEvent}
-            onClose={() => setSelectedEvent(null)}
+            onClose={() => setSelectedId('')}
           />
         </div>
       </div>

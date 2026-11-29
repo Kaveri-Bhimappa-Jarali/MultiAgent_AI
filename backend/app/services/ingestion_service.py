@@ -1,5 +1,6 @@
 import uuid
 import hashlib
+import json
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Tuple, Optional
 from sqlalchemy.orm import Session
@@ -22,10 +23,11 @@ def get_ingestion_cumulative_stats() -> Dict[str, int]:
 def generate_event_id(evt: SecurityEventCreate) -> str:
     if evt.event_id:
         return evt.event_id
-    # Create deterministic fingerprint to prevent duplicate ingest
-    raw_str = f"{evt.event_type}|{evt.source_ip}|{evt.destination_ip}|{evt.username}|{evt.host}|{evt.timestamp or ''}|{evt.command_line or ''}"
-    digest = hashlib.sha256(raw_str.encode('utf-8')).hexdigest()[:12]
-    return f"EVT-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{digest.upper()}"
+    fingerprint = evt.model_dump(mode="json", exclude={"event_id"})
+    fingerprint.update(event_type=evt.event_type.strip().lower(), severity=evt.severity.upper(),
+                       protocol=evt.protocol.upper() if evt.protocol else None)
+    payload = json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode()
+    return f"EVT-{hashlib.sha256(payload).hexdigest()[:32].upper()}"
 
 def normalize_and_ingest_events(
     db: Session,
@@ -39,12 +41,13 @@ def normalize_and_ingest_events(
     saved_events: List[SecurityEvent] = []
     now = datetime.now(timezone.utc)
 
+    seen = set()
     for item in raw_events:
         try:
             event_id = generate_event_id(item)
             # Duplicate check
             existing = db.query(SecurityEvent).filter(SecurityEvent.event_id == event_id).first()
-            if existing:
+            if existing or event_id in seen:
                 duplicates += 1
                 continue
 
@@ -65,6 +68,9 @@ def normalize_and_ingest_events(
                 protocol=item.protocol.upper() if item.protocol else None,
                 username=item.username,
                 host=item.host,
+                process_id=item.process_id,
+                parent_process_id=item.parent_process_id,
+                normalized_fields=item.normalized_fields,
                 process_name=item.process_name,
                 process_path=item.process_path,
                 command_line=item.command_line,
@@ -78,6 +84,7 @@ def normalize_and_ingest_events(
                 created_at=now
             )
             db.add(sec_event)
+            seen.add(event_id)
             saved_events.append(sec_event)
             accepted += 1
         except Exception as e:

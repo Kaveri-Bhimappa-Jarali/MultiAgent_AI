@@ -5,6 +5,7 @@ export const isVMConnected = node => ['CONNECTED', 'RECEIVING_TELEMETRY'].includ
 
 export function useVMNodes() {
   const [nodes, setNodes] = useState([])
+  const [deploymentMode, setDeploymentMode] = useState(null)
   const [physicalLab, setPhysicalLab] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -17,6 +18,7 @@ export function useVMNodes() {
       const result = await api.getVMNodes()
       if (!Array.isArray(result.nodes)) throw new Error('Invalid VM status response')
       if (mounted.current) {
+        setDeploymentMode(result.deployment_mode || (result.physical_lab ? "physical" : "vm"))
         setPhysicalLab(result.physical_lab === true)
         setNodes(result.nodes.filter(node => ['vm-endpoint-01', 'vm-attacker-01'].includes(node.vm_id) || node.last_heartbeat_at))
         setError('')
@@ -34,5 +36,5 @@ export function useVMNodes() {
     const interval = setInterval(() => { if (!document.hidden) refresh() }, 10000)
     return () => { mounted.current = false; clearInterval(interval) }
   }, [refresh])
-  return { nodes, physicalLab, error, loading, refresh, connectedCount: nodes.filter(isVMConnected).length }
+  return { nodes, deploymentMode, physicalLab, error, loading, refresh, connectedCount: nodes.filter(isVMConnected).length }
 }

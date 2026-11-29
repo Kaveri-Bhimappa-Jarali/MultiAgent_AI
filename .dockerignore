@@ -1,0 +1,11 @@
+**
+!deploy/
+!deploy/physical-lab/
+!deploy/physical-lab/demo_web.py
+!deploy/physical-lab/prepare_victim.py
+!deploy/docker-lab/
+!deploy/docker-lab/node.py
+!deploy/docker-lab/Dockerfile
+!virtual-lab/
+!virtual-lab/guest-agent/
+!virtual-lab/guest-agent/vm_telemetry_collector.py

@@ -11,24 +11,30 @@ function getAuthHeaders() {
 
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`
+  const auth = getAuthHeaders()
+  const sentAuthorization = auth.Authorization
   try {
     const res = await fetch(url, {
       ...options,
       headers: {
-        ...getAuthHeaders(),
+        ...auth,
         ...(options.headers || {})
       }
     })
 
-    // If unauthorized, auto-authenticate with default credentials and retry once
-    if (res.status === 401 && !options._retried) {
-      await api.autoLogin()
-      return request(endpoint, { ...options, _retried: true })
-    }
-
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }))
-      throw new Error(err.detail || err.message || res.statusText)
+      const error = new Error(typeof err.detail === 'string' ? err.detail : err.message || res.statusText)
+      error.status = res.status
+      if (res.status === 401 && endpoint !== '/auth/login') {
+        const authorization = getAuthHeaders().Authorization
+        if (authorization && authorization === sentAuthorization) {
+          localStorage.removeItem('soc_token')
+          localStorage.removeItem('soc_user')
+          window.dispatchEvent(new Event('soc-session-expired'))
+        }
+      }
+      throw error
     }
 
     return await res.json()
@@ -40,26 +46,6 @@ async function request(endpoint, options = {}) {
 
 export const api = {
   // Authentication
-  autoLogin: async () => {
-    try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: 'analyst',
-          password: 'Analyst@SOC2026!'
-        })
-      })
-      if (res.ok) {
-        const data = await res.json()
-        localStorage.setItem('soc_token', data.access_token)
-        localStorage.setItem('soc_user', JSON.stringify(data.user))
-        return data
-      }
-    } catch (e) {
-      console.warn('Auto-login failed:', e)
-    }
-  },
   login: (credentials) =>
     request('/auth/login', {
       method: 'POST',
@@ -122,7 +108,10 @@ export const api = {
 
   // Response Engine / SOAR
   getResponses: (status) => request(`/responses${status ? `?status=${status}` : ''}`),
-  approveResponse: (actionId) => request(`/responses/${actionId}/approve`, { method: 'POST' }),
+  getResponseHistory: (actionId) => request(`/responses/${encodeURIComponent(actionId)}/history`),
+  approveResponse: (actionId, reason = '') => request(`/responses/${actionId}/approve`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
   allowResponse: (actionId) => request(`/responses/${actionId}/allow`, { method: 'POST' }),
   denyResponse: (actionId, reason = 'Analyst rejected action') =>
     request(`/responses/${actionId}/deny`, { method: 'POST', body: JSON.stringify({ reason }) }),

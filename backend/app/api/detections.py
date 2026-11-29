@@ -8,6 +8,7 @@ from app.models.detection import DetectionRule, DetectionFinding
 from app.models.event import SecurityEvent
 from app.schemas.detection import DetectionRuleResponse, DetectionRuleCreate, DetectionRuleUpdate, DetectionFindingResponse
 from app.services.detection_service import evaluate_events_against_rules
+from app.services.auth_service import require_soc_admin
 
 router = APIRouter(prefix="/detections", tags=["Detections"])
 
@@ -28,7 +29,7 @@ def list_rules(db: Session = Depends(get_db)):
     rules = db.query(DetectionRule).order_by(DetectionRule.category).all()
     return [DetectionRuleResponse.model_validate(r) for r in rules]
 
-@router.put("/rules/{rule_id}", response_model=DetectionRuleResponse)
+@router.put("/rules/{rule_id}", response_model=DetectionRuleResponse, dependencies=[Depends(require_soc_admin)])
 def update_rule(rule_id: str, updates: DetectionRuleUpdate, db: Session = Depends(get_db)):
     rule = db.query(DetectionRule).filter(DetectionRule.rule_id == rule_id).first()
     if not rule:

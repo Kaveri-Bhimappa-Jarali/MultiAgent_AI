@@ -109,6 +109,7 @@ def lookup_indicator(db: Session, indicator_str: str) -> ThreatLookupResponse:
             f"Flag associated endpoint for detailed EDR memory and disk forensics"
         ]
         return ThreatLookupResponse(
+            lookup_time=datetime.now(timezone.utc),
             indicator=cleaned,
             found=True,
             source="LOCAL_CTI_DATABASE (Curated Enterprise Threat Feed)",
@@ -118,19 +119,17 @@ def lookup_indicator(db: Session, indicator_str: str) -> ThreatLookupResponse:
             recommendations=recs
         )
     else:
-        # Check heuristics (e.g. private RFC1918 vs unknown external)
-        is_private = any(cleaned.startswith(p) for p in ["10.", "192.168.", "172.16.", "127."])
-        risk = "SAFE" if is_private else "UNKNOWN"
         recs = [
             "No active CTI alerts found in current local database",
             "Monitor ongoing network flows and host behavior"
         ]
         return ThreatLookupResponse(
+            lookup_time=datetime.now(timezone.utc),
             indicator=cleaned,
             found=False,
             source="LOCAL_CTI_DATABASE (Curated Enterprise Threat Feed)",
             threat_details=None,
-            reputation_score=10 if is_private else 45,
-            risk_level=risk,
+            reputation_score=None,
+            risk_level="UNKNOWN",
             recommendations=recs
         )

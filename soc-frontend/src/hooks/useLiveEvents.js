@@ -26,7 +26,7 @@ function mapBackendEvent(e) {
 
   return {
     id: e.event_id || `EVT-${e.id}`,
-    timestamp: e.timestamp ? new Date(e.timestamp).toLocaleString() : 'Live',
+    timestamp: e.timestamp ? new Date(e.timestamp).toLocaleString() : 'Unavailable',
     timeShort: e.timestamp ? new Date(e.timestamp).toLocaleTimeString() : 'Live',
     type: (e.event_type || 'Security Telemetry').replace(/_/g, ' ').toUpperCase(),
     category,
@@ -34,7 +34,9 @@ function mapBackendEvent(e) {
     destination: e.event_type === 'file_transfer' ? e.destination_ip : e.destination_ip ? `${e.destination_ip} (${e.host || 'Internal'})` : (e.host || 'Internal Asset'),
     networkInfo: e.protocol ? `${e.protocol} : ${e.destination_port || '—'}` : (e.command_line?.slice(0, 36) || '—'),
     authInfo: e.username ? `User: ${e.username} | ${e.command_line?.slice(0, 40) || 'Action recorded'}` : (e.command_line ? `Cmd: ${e.command_line.slice(0, 40)}` : 'System Telemetry'),
-    status: e.detection_status === 'ANALYZED' ? 'Correlated' : 'New',
+    status: e.processing_status || 'Unavailable',
+    reportingHost: e.host,
+    origin: e.source_type,
     correlationId: e.correlation_id || null,
     llmStatus: e.detection_status === 'ANALYZED' ? 'Analyzed' : 'Pending',
     severity: sevMap[e.severity] || 'Medium',
@@ -74,6 +76,7 @@ export function useLiveEvents() {
     }
 
     loadBackendEvents()
+    const poll = setInterval(loadBackendEvents, 5000)
 
     // 2. WebSocket Real-time Broadcaster
     const ws = api.connectWebSocket(
@@ -99,6 +102,7 @@ export function useLiveEvents() {
 
     return () => {
       isMounted = false
+      clearInterval(poll)
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.close()
       }

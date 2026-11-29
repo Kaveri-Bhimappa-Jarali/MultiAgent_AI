@@ -71,9 +71,9 @@ def run_dataset_evaluation(
     try:
         roc_auc = float(roc_auc_score(y_test, y_probs))
     except Exception:
-        roc_auc = acc
+        roc_auc = None
 
-    cm = confusion_matrix(y_test, y_pred).tolist()  # [[TN, FP], [FN, TP]]
+    cm = confusion_matrix(y_test, y_pred, labels=[0, 1]).tolist()  # [[TN, FP], [FN, TP]]
     tn = cm[0][0]
     fp = cm[0][1]
     fn = cm[1][0]
@@ -105,7 +105,7 @@ def run_dataset_evaluation(
             "true_negatives": tn,
             "false_positives": fp,
             "false_negatives": fn,
-            "roc_auc": round(roc_auc, 4),
+            "roc_auc": round(roc_auc, 4) if roc_auc is not None else None,
             "provenance_source": provenance.get("file_path"),
             "provenance_citation": provenance.get("official_citation"),
             "features_evaluated": len(feature_names)

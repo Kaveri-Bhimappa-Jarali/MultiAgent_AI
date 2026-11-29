@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '../../api/client'
 import { formatSocTimestamp } from '../../utils/timestamps'
@@ -190,6 +190,8 @@ function StatusBadge({ status }) {
 }
 
 export function MultiAgentPipeline() {
+  const { user } = useOutletContext() || {}
+  const canDecideResponses = user?.role === "SOC Admin"
   const navigate = useNavigate()
 
   const [data, setData] = useState(null)
@@ -290,8 +292,8 @@ export function MultiAgentPipeline() {
   const handleAllowAction = async (actionId) => {
     try {
       setBusyActionId(actionId)
-      await api.allowResponse(actionId)
-      showToast(`Response action ${actionId} approved & executed successfully!`, 'success')
+      await api.approveResponse(actionId)
+      showToast(`Response action ${actionId} approved.`, 'success')
       await fetchAllData()
     } catch (err) {
       showToast(err.message || 'Failed to approve action', 'error')
@@ -304,7 +306,7 @@ export function MultiAgentPipeline() {
     try {
       setBusyActionId(actionId)
       await api.denyResponse(actionId, 'Analyst dismissed action after manual review')
-      showToast(`Response action ${actionId} denied & dismissed`, 'info')
+      showToast(`Response action ${actionId} denied`, 'info')
       await fetchAllData()
     } catch (err) {
       showToast(err.message || 'Failed to deny action', 'error')
@@ -1576,7 +1578,7 @@ export function MultiAgentPipeline() {
                         <div className="pt-1 flex items-center justify-end gap-2">
                           <button
                             onClick={() => handleDenyAction(action.action_id)}
-                            disabled={isBusy}
+                            disabled={isBusy || !canDecideResponses}
                             className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 transition disabled:opacity-50 flex items-center gap-1"
                           >
                             <XCircle className="w-3.5 h-3.5" />
@@ -1584,11 +1586,11 @@ export function MultiAgentPipeline() {
                           </button>
                           <button
                             onClick={() => handleAllowAction(action.action_id)}
-                            disabled={isBusy}
+                            disabled={isBusy || !canDecideResponses}
                             className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-emerald-600/30 text-emerald-200 border border-emerald-500/50 hover:bg-emerald-600/50 transition disabled:opacity-50 flex items-center gap-1.5 shadow-md shadow-emerald-600/20"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>{isBusy ? 'Processing...' : 'Approve & Execute'}</span>
+                            <span>{isBusy ? 'Processing...' : 'Approve'}</span>
                           </button>
                         </div>
                       </div>

@@ -234,14 +234,10 @@ npm run dev
 .\.venv\Scripts\python.exe virtual-lab\run_local_virtual_nodes.py
 ```
 
-### 6.4 Default Login Credentials
+### 6.4 SOC administrator setup
 
-| Role | Username | Password |
-|:---|:---|:---|
-| **SOC Admin (Lead Director)** | `admin` | `Admin@SOC2026!` |
-| **SOC Analyst (Triage Specialist)** | `analyst` | `Analyst@SOC2026!` |
+See the [Docker lab administrator setup](deploy/docker-lab/README.md#administrator-setup) for account creation and recovery. A native deployment can initialize its configured database with `PYTHONPATH=backend python -m app.admin_cli`.
 
-*(Quick-fill buttons are available directly on the login screen for rapid evaluation).*
 
 ---
 

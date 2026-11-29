@@ -21,8 +21,5 @@ echo =========================================================================
 echo    SOC Servers launched successfully!
 echo    - Web UI: http://localhost:3000
 echo    - Backend API & Swagger: http://127.0.0.1:8000/docs
-echo    Default Login:
-echo      Username: admin
-echo      Password: Admin@SOC2026!
 echo =========================================================================
 pause

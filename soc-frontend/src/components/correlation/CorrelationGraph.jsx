@@ -157,8 +157,8 @@ function inferEventTacticAndCategory(event, index) {
     category: (event.event_type || 'Security Telemetry').replace(/_/g, ' '),
     subtitle: event.command_line
       ? event.command_line.split('\n')[0].slice(0, 65)
-      : `Host: ${event.host || 'internal-node'} | Target Port: ${dPort || 'dynamic'}`,
-    tactic: `TACTIC: LATERAL MOVEMENT PHASE ${index + 1}`,
+      : `Host: ${event.host || 'unavailable'} | Target Port: ${dPort || 'unavailable'}`,
+    tactic: `Tactic unavailable`,
     theme: 'probe'
   }
 }
@@ -167,7 +167,7 @@ function inferEventTacticAndCategory(event, index) {
  * Format timestamp to HH:mm:ss for compact display matching screenshot
  */
 function formatTimeShort(timestamp) {
-  if (!timestamp) return '10:42:31'
+  if (!timestamp) return 'Unavailable'
   try {
     const raw = String(timestamp).trim().replace(' ', 'T')
     const iso = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(raw) ? raw : `${raw}Z`
@@ -177,7 +177,7 @@ function formatTimeShort(timestamp) {
     }
   } catch {}
   const match = String(timestamp).match(/(\d{2}:\d{2}:\d{2})/)
-  return match ? match[1] : '10:42:31'
+  return match ? match[1] : 'Unavailable'
 }
 
 export function CorrelationGraph({ incident, correlation }) {
@@ -196,15 +196,14 @@ export function CorrelationGraph({ incident, correlation }) {
       ? resolvedCorrelation.confidencePercent
       : incident?.confidence != null
       ? Math.round(Number(incident.confidence) * (Number(incident.confidence) <= 1 ? 100 : 1))
-      : 94
+      : null
 
   // Determine primary adversary source IP
   const adversaryIp =
     (sourceIPs && sourceIPs[0]) ||
     incident?.primary_ip ||
-    (incident?.affected_ips && incident.affected_ips[0]) ||
     (events[0] && events[0].source_ip) ||
-    '192.168.1.45'
+    'Unavailable'
 
   useEffect(() => {
     setSelectedId(null)
@@ -238,7 +237,7 @@ export function CorrelationGraph({ incident, correlation }) {
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-            Temporal correlation graph clustering individual telemetry events by source adversary IP:{' '}
+            Temporal correlation graph clustering individual telemetry events by reported source IP:{' '}
             <span className="font-mono text-cyan-300 font-bold px-1.5 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/30">
               {adversaryIp}
             </span>
@@ -269,7 +268,7 @@ export function CorrelationGraph({ incident, correlation }) {
           const stepNumber = String(index + 1).padStart(2, '0')
           const { category, subtitle, tactic } = inferEventTacticAndCategory(event, index)
           const timeShort = formatTimeShort(event.timestamp)
-          const sourceIp = event.source_ip || adversaryIp
+          const sourceIp = event.source_ip || 'Unavailable'
           const isFirstCard = index === 0
           const isExpanded = selectedId === event.event_id
 
@@ -457,7 +456,7 @@ export function CorrelationGraph({ incident, correlation }) {
             <span>
               Confidence:{' '}
               <strong className="text-emerald-400 font-bold">
-                {confidencePercent}%
+                {confidencePercent == null ? 'Unavailable' : `${confidencePercent}%`}
               </strong>
             </span>
             <span>•</span>

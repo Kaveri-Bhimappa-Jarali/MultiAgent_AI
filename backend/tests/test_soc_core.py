@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base
+from app.config import settings
 from app.models.user import User
 from app.models.event import SecurityEvent
 from app.models.incident import Incident
@@ -31,7 +32,9 @@ def db_session():
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
     session = TestingSession()
     
-    seed_default_users(session)
+    with pytest.MonkeyPatch.context() as configured:
+        configured.setattr(settings, "DEFAULT_ADMIN_PASSWORD", "isolated-test-admin-passphrase")
+        seed_default_users(session)
     seed_detection_rules(session)
     seed_threat_intelligence(session)
     
@@ -42,7 +45,7 @@ def test_auth_and_seed_users(db_session):
     admin = db_session.query(User).filter(User.username == "admin").first()
     assert admin is not None
     assert admin.role == "SOC Admin"
-    assert verify_password("Admin@SOC2026!", admin.hashed_password) is True
+    assert verify_password("isolated-test-admin-passphrase", admin.hashed_password) is True
     
     token = create_access_token({"sub": admin.username, "role": admin.role})
     assert isinstance(token, str) and len(token) > 20
@@ -144,7 +147,7 @@ def test_response_workflow_and_verification(db_session):
         assert approved.status == "APPROVED"
 
         executed = execute_response_action(db_session, action.action_id, actor="Test Operator", dry_run=True)
-        assert executed.status == "SIMULATED"
+        assert executed.status == "APPROVED"
 
         ver = create_and_run_verification(db_session, action.action_id, inc.incident_id)
         assert ver is not None

@@ -3,6 +3,8 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 
 from app.database import get_db
+from app.models.audit import AuditLog
+from app.services.time_utils import utc_isoformat
 from app.models.response import ResponseAction, VerificationResult
 from app.models.user import User
 from app.schemas.response import ResponseActionResponse, VerificationResultResponse
@@ -10,6 +12,7 @@ from app.services.auth_service import get_current_user
 from app.services.audit_service import log_audit_entry
 from app.services.response_service import (
     approve_response_action,
+    decide_response_action,
     execute_response_action,
     simulate_response_action,
 )
@@ -65,14 +68,26 @@ def get_response(
         raise HTTPException(status_code=404, detail="Response action not found")
     return ResponseActionResponse.model_validate(action)
 
+@router.get("/{action_id}/history")
+def response_history(action_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if not db.query(ResponseAction).filter_by(action_id=action_id).first():
+        raise HTTPException(404, "Response action not found")
+    rows = db.query(AuditLog).filter_by(target_type="RESPONSE_ACTION", target_id=action_id).order_by(
+        AuditLog.timestamp.desc(), AuditLog.id.desc()).limit(100).all()
+    return [{"id": row.id, "actor": row.actor, "action": row.action, "status": row.status,
+             "timestamp": utc_isoformat(row.timestamp), "reason": (row.details or {}).get("reason")}
+            for row in rows]
+
+
 @router.post("/{action_id}/approve", response_model=ResponseActionResponse)
 def approve_action(
     action_id: str,
+    reason: str = Body("", embed=True, max_length=1000),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     _require_soc_admin(current_user, db, action_id, "APPROVE_RESPONSE_ACTION")
-    action = approve_response_action(db, action_id, current_user.username)
+    action = approve_response_action(db, action_id, current_user.username, reason)
     return ResponseActionResponse.model_validate(action)
 
 
@@ -109,7 +124,9 @@ def verify_action(
     if not action:
         raise HTTPException(status_code=404, detail="Response action not found")
     _require_soc_admin(current_user, db, action_id, "VERIFY_RESPONSE_ACTION")
-    if action.status not in {"EXECUTED", "PENDING_VERIFICATION", "SIMULATED"}:
+    if action.status not in {"EXECUTED", "PENDING_VERIFICATION", "SIMULATED"} and not (
+        action.status == "APPROVED" and (action.execution_result or {}).get("is_simulation") is True
+    ):
         raise HTTPException(
             status_code=409,
             detail=f"Cannot verify response action currently in '{action.status}' state",
@@ -125,93 +142,17 @@ def allow_action(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Analyst Gate: Allows and executes the pending containment action."""
-    action = db.query(ResponseAction).filter(ResponseAction.action_id == action_id).first()
-    if not action:
-        raise HTTPException(status_code=404, detail="Response action not found")
-    
+    """Compatibility alias for approval."""
     _require_soc_admin(current_user, db, action_id, "ALLOW_RESPONSE_ACTION")
-    
-    from datetime import datetime, timezone
-    action.status = "EXECUTED"
-    action.requires_approval = False
-    action.approved_by = current_user.username
-    action.approved_at = datetime.now(timezone.utc)
-    action.is_dry_run = False
-    action.execution_result = {
-        "status": "EXECUTED",
-        "authorized_by": current_user.username,
-        "authorized_at": datetime.now(timezone.utc).isoformat(),
-        "decision": "ALLOWED",
-        "action_type": action.action_type,
-        "target_value": action.target_value
-    }
-    db.commit()
-    db.refresh(action)
-
-    log_audit_entry(
-        db,
-        actor=current_user.username,
-        action="ALLOW_RESPONSE_ACTION",
-        target_type="RESPONSE_ACTION",
-        target_id=action_id,
-        details={"decision": "ALLOWED", "target": action.target_value}
-    )
-
-    from app.services.broadcaster import broadcaster
-    broadcaster.publish_sync("RESPONSE_ACTION_UPDATED", {
-        "action_id": action.action_id,
-        "status": "EXECUTED",
-        "decision": "ALLOWED",
-        "actor": current_user.username
-    })
-
-    return ResponseActionResponse.model_validate(action)
+    return ResponseActionResponse.model_validate(approve_response_action(db, action_id, current_user.username))
 
 
 @router.post("/{action_id}/deny", response_model=ResponseActionResponse)
 def deny_action(
     action_id: str,
-    reason: str = Body("Analyst denied containment", embed=True),
+    reason: str = Body("", embed=True, max_length=1000),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Analyst Gate: Denies and dismisses the containment action."""
-    action = db.query(ResponseAction).filter(ResponseAction.action_id == action_id).first()
-    if not action:
-        raise HTTPException(status_code=404, detail="Response action not found")
-    
     _require_soc_admin(current_user, db, action_id, "DENY_RESPONSE_ACTION")
-    
-    from datetime import datetime, timezone
-    action.status = "DISMISSED"
-    action.requires_approval = False
-    action.execution_result = {
-        "status": "DISMISSED",
-        "denied_by": current_user.username,
-        "denied_at": datetime.now(timezone.utc).isoformat(),
-        "reason": reason,
-        "decision": "DENIED"
-    }
-    db.commit()
-    db.refresh(action)
-
-    log_audit_entry(
-        db,
-        actor=current_user.username,
-        action="DENY_RESPONSE_ACTION",
-        target_type="RESPONSE_ACTION",
-        target_id=action_id,
-        details={"decision": "DENIED", "reason": reason}
-    )
-
-    from app.services.broadcaster import broadcaster
-    broadcaster.publish_sync("RESPONSE_ACTION_UPDATED", {
-        "action_id": action.action_id,
-        "status": "DISMISSED",
-        "decision": "DENIED",
-        "actor": current_user.username
-    })
-
-    return ResponseActionResponse.model_validate(action)
-
+    return ResponseActionResponse.model_validate(decide_response_action(db, action_id, current_user.username, False, reason))

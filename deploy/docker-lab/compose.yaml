@@ -1,0 +1,56 @@
+name: multiagent-docker-lab
+x-node: &node
+  image: multiagent-soc-lab:local
+  build:
+    context: ../..
+    dockerfile: deploy/docker-lab/Dockerfile
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 48
+  mem_limit: 128m
+  cpus: 0.5
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=8m"]
+  healthcheck:
+    test: [CMD, python, -c, "import os, urllib.request; urllib.request.urlopen('http://' + os.environ['SOC_NODE_IP'] + ':8080/', timeout=2).close()"]
+    interval: 5s
+    timeout: 3s
+    retries: 5
+x-env: &env
+  SOC_URL: http://172.31.246.1:8000
+  SOC_TELEMETRY_ONLY: "1"
+  LAB_VICTIM_IP: 172.31.246.2
+  LAB_CLIENT_IP: 172.31.246.3
+services:
+  victim:
+    <<: *node
+    command: [victim]
+    environment:
+      <<: *env
+      SOC_NODE_IP: 172.31.246.2
+    volumes:
+      - ${LAB_STATE_DIR:?}/victim-key:/run/secrets/victim_key:ro,Z
+    networks:
+      lab:
+        ipv4_address: 172.31.246.2
+  attacker:
+    <<: *node
+    command: [client]
+    environment:
+      <<: *env
+      SOC_NODE_IP: 172.31.246.3
+      LAB_GATEWAY_IP: 172.31.246.1
+    volumes:
+      - ${LAB_STATE_DIR:?}/client-key:/run/secrets/client_key:ro,Z
+      - ${LAB_STATE_DIR:?}/controller-key:/run/secrets/controller_key:ro,Z
+    networks:
+      lab:
+        ipv4_address: 172.31.246.3
+networks:
+  lab:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.246.0/28
+          gateway: 172.31.246.1
