@@ -10,6 +10,7 @@ from app.models.user import User
 from app.schemas.response import ResponseActionResponse, VerificationResultResponse
 from app.services.auth_service import get_current_user
 from app.services.audit_service import log_audit_entry
+from app.services.broadcaster import broadcaster
 from app.services.response_service import (
     approve_response_action,
     decide_response_action,
@@ -19,6 +20,8 @@ from app.services.response_service import (
 from app.services.verification_service import create_and_run_verification
 
 router = APIRouter(prefix="/responses", tags=["Responses"])
+
+ACTIVE_BLOCK_STATUSES = ("APPROVED", "EXECUTED", "PENDING_VERIFICATION", "VERIFIED")
 
 
 def _require_soc_admin(user: User, db: Session, action_id: str, operation: str) -> None:
@@ -56,6 +59,42 @@ def list_verifications(
 ):
     results = db.query(VerificationResult).order_by(VerificationResult.verified_at.desc()).limit(limit).all()
     return [VerificationResultResponse.model_validate(v) for v in results]
+
+
+@router.get("/blocked-ips")
+def list_blocked_ips(db: Session = Depends(get_db)):
+    rows = db.query(ResponseAction).filter(
+        ResponseAction.action_type == "BLOCK_IP",
+        ResponseAction.status.in_(ACTIVE_BLOCK_STATUSES),
+    ).all()
+    ips = sorted({row.target_value for row in rows if row.target_value})
+    return {"blocked_ips": ips}
+
+
+@router.post("/reset-blocks")
+def reset_all_ip_blocks(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_soc_admin(current_user, db, "ALL_BLOCKS", "RESET_IP_BLOCKS")
+    rows = db.query(ResponseAction).filter(
+        ResponseAction.action_type == "BLOCK_IP",
+        ResponseAction.status.in_(ACTIVE_BLOCK_STATUSES),
+    ).all()
+    unblocked = sorted({row.target_value for row in rows if row.target_value})
+    for row in rows:
+        row.status = "ROLLED_BACK"
+    db.commit()
+    log_audit_entry(
+        db,
+        actor=current_user.username,
+        action="RESET_IP_BLOCKS",
+        target_type="RESPONSE_ACTION",
+        target_id="ALL_BLOCKS",
+        details={"reset_count": len(rows), "unblocked_ips": unblocked},
+    )
+    broadcaster.publish_sync("RESPONSE_BLOCKS_RESET", {"unblocked_ips": unblocked, "reset_count": len(rows)})
+    return {"reset_count": len(rows), "unblocked_ips": unblocked}
 
 @router.get("/{action_id}", response_model=ResponseActionResponse)
 def get_response(
@@ -156,3 +195,37 @@ def deny_action(
 ):
     _require_soc_admin(current_user, db, action_id, "DENY_RESPONSE_ACTION")
     return ResponseActionResponse.model_validate(decide_response_action(db, action_id, current_user.username, False, reason))
+
+
+@router.post("/{action_id}/rollback", response_model=ResponseActionResponse)
+def rollback_action(
+    action_id: str,
+    reason: str = Body("", embed=True, max_length=1000),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_soc_admin(current_user, db, action_id, "ROLLBACK_RESPONSE_ACTION")
+    action = db.query(ResponseAction).filter(ResponseAction.action_id == action_id).first()
+    if not action:
+        raise HTTPException(status_code=404, detail="Response action not found")
+    action.status = "ROLLED_BACK"
+    # If unblocking an IP, also roll back any other active BLOCK_IP actions for the same IP
+    if action.action_type == "BLOCK_IP" and action.target_value:
+        siblings = db.query(ResponseAction).filter(
+            ResponseAction.action_type == "BLOCK_IP",
+            ResponseAction.target_value == action.target_value,
+            ResponseAction.status.in_(ACTIVE_BLOCK_STATUSES),
+        ).all()
+        for sib in siblings:
+            sib.status = "ROLLED_BACK"
+    db.commit()
+    db.refresh(action)
+    log_audit_entry(
+        db,
+        actor=current_user.username,
+        action="ROLLBACK_RESPONSE_ACTION",
+        target_type="RESPONSE_ACTION",
+        target_id=action_id,
+        details={"target": action.target_value, "reason": reason or "Block reset by SOC Admin"},
+    )
+    return ResponseActionResponse.model_validate(action)

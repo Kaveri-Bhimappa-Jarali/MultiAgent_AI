@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
-import { RefreshCw, ShieldCheck } from 'lucide-react'
+import { RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react'
 import { api } from '../api/client'
 import { formatSocTimestamp } from '../utils/timestamps'
 
@@ -62,7 +62,7 @@ export function Responses() {
       await operation()
       setStatus(success)
       await load()
-      setHistory(await api.getResponseHistory(selectedId))
+      if (selectedId) setHistory(await api.getResponseHistory(selectedId))
       setReason('')
     } catch (err) {
       setError(err.message)
@@ -71,6 +71,10 @@ export function Responses() {
     }
   }
 
+  const activeBlockCount = actions.filter(
+    a => a.action_type === 'BLOCK_IP' && ['APPROVED', 'EXECUTED', 'PENDING_VERIFICATION', 'VERIFIED'].includes(a.status)
+  ).length
+
   const buttonClass = 'rounded-md border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50'
   return <section className="space-y-5 p-4 sm:p-8">
     <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
@@ -78,9 +82,22 @@ export function Responses() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold text-white"><ShieldCheck className="text-cyan-300" aria-hidden="true" /> Responses</h1>
         <p className="mt-1 text-sm text-slate-400">Review incident evidence, record decisions, and inspect verification results.</p>
       </div>
-      <button type="button" onClick={() => { setError(''); load() }} disabled={loading || busy} className={`${buttonClass} inline-flex items-center gap-2`}>
-        <RefreshCw size={15} aria-hidden="true" /> Refresh
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        {admin && (
+          <button
+            type="button"
+            disabled={loading || busy || activeBlockCount === 0}
+            onClick={() => apply(() => api.resetBlocks(), 'All active IP blocks have been reset.')}
+            className="inline-flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-200 transition-colors hover:bg-amber-500/20 disabled:opacity-45"
+          >
+            <RotateCcw size={15} aria-hidden="true" />
+            Reset All Blocks ({activeBlockCount})
+          </button>
+        )}
+        <button type="button" onClick={() => { setError(''); load() }} disabled={loading || busy} className={`${buttonClass} inline-flex items-center gap-2`}>
+          <RefreshCw size={15} aria-hidden="true" /> Refresh
+        </button>
+      </div>
     </header>
     {!admin && <p className="text-sm text-amber-200">Signed in as {user.role}. An SOC Admin can approve or deny actions.</p>}
     {error && <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</p>}
@@ -128,6 +145,12 @@ export function Responses() {
             onClick={() => apply(() => api.executeResponse(selectedId, false), 'Response request dispatched. Check the execution state.')}>Dispatch</button>}
           {admin && (['EXECUTED', 'PENDING_VERIFICATION', 'SIMULATED'].includes(selected.status) || (selected.status === 'APPROVED' && selected.execution_result?.is_simulation)) && <button disabled={busy} className={buttonClass}
             onClick={() => apply(() => api.verifyResponse(selectedId), 'Verification record updated.')}>Verify</button>}
+          {admin && ['APPROVED', 'EXECUTED', 'PENDING_VERIFICATION', 'VERIFIED'].includes(selected.status) && (
+            <button disabled={busy} className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+              onClick={() => apply(() => api.rollbackResponse(selectedId, reason), 'Block rolled back.')}>
+              Reset / Unblock
+            </button>
+          )}
         </div>
         {mode === 'docker' && <p className="text-xs text-slate-400">Docker collectors support telemetry and response simulation.</p>}
         <section className="border-t border-slate-800 pt-4">

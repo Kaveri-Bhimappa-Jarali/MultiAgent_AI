@@ -115,6 +115,9 @@ export const api = {
   allowResponse: (actionId) => request(`/responses/${actionId}/allow`, { method: 'POST' }),
   denyResponse: (actionId, reason = 'Analyst rejected action') =>
     request(`/responses/${actionId}/deny`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  rollbackResponse: (actionId, reason = 'Block reset by SOC Admin') =>
+    request(`/responses/${actionId}/rollback`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  resetBlocks: () => request('/responses/reset-blocks', { method: 'POST' }),
   simulateResponse: (actionId) => request(`/responses/${actionId}/simulate`, { method: 'POST' }),
   executeResponse: (actionId, dryRun = false) =>
     request(`/responses/${actionId}/execute`, {

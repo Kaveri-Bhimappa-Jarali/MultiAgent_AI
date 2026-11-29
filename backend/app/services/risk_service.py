@@ -104,7 +104,8 @@ def calculate_incident_risk(db: Session, incident: Incident) -> RiskAssessment:
     crit_count = sum(1 for e in events if e.severity == "CRITICAL")
     high_count = sum(1 for e in events if e.severity == "HIGH")
     unique_entities = len(set(hosts) | set(users) | external_ips)
-    raw_vol = (crit_count * 5) + (high_count * 2) + int(2.5 * math.log(1 + max(1, unique_entities)))
+    burst_bonus = 12 if len(events) >= 15 else (8 if len(events) >= 6 else 0)
+    raw_vol = (crit_count * 5) + (high_count * 2) + burst_bonus + int(2.5 * math.log(1 + max(1, unique_entities)))
     volume_bonus = min(15, raw_vol)
 
     # 7. Telemetry Completeness & Uncertainty Factor (U_factor: 0.90 to 1.0)
@@ -120,6 +121,13 @@ def calculate_incident_risk(db: Session, incident: Incident) -> RiskAssessment:
     # Final Mathematical Composition
     base_calc = (stage_score * confidence_factor * criticality_mult * user_mult) + cti_bonus + volume_bonus
     calculated_risk = int(round(base_calc * uncertainty_factor))
+    # Ensure correlated HIGH/CRITICAL findings or events are not silently downgraded to LOW
+    has_crit_signal = crit_count > 0 or any(f.severity == "CRITICAL" for f in correlated_findings)
+    has_high_signal = high_count >= 2 or any(f.severity == "HIGH" for f in correlated_findings)
+    if has_crit_signal:
+        calculated_risk = max(calculated_risk, 85)
+    elif has_high_signal:
+        calculated_risk = max(calculated_risk, 72)
     overall_score = max(10, min(100, calculated_risk))
 
     # Determine Severity Band

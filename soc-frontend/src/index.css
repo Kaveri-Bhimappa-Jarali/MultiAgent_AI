@@ -85,3 +85,21 @@
   50% { opacity: 0.5; transform: scale(1.3); }
 }
 .pulse-dot { animation: pulseDot 2s ease-in-out infinite; }
+
+/* Animated packet flow dash for topology links */
+@keyframes flowDash {
+  to { stroke-dashoffset: -24; }
+}
+.animate-flow-dash {
+  stroke-dasharray: 6 6;
+  animation: flowDash 1s linear infinite;
+}
+
+/* Subtle shimmer sweep for active transfers/scans */
+@keyframes shimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+.animate-shimmer {
+  animation: shimmerSweep 1.8s ease-in-out infinite;
+}

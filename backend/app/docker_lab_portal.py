@@ -47,6 +47,21 @@ def create_portal(dist, lan_ip, role_keys, controller_key):
         except (httpx.HTTPError, ValueError):
             return default
 
+    async def check_attacker_blocked(http):
+        blocked_data = await read_soc(http, "/api/responses/blocked-ips", {"blocked_ips": []})
+        blocked_ips = set(blocked_data.get("blocked_ips") or [])
+        if not blocked_ips:
+            return None
+        candidate_ips = {"192.0.2.10", CLIENT}
+        inventory = await read_soc(http, "/api/vm/nodes", None)
+        if inventory:
+            for node in inventory.get("nodes", []):
+                if node.get("vm_id") == "vm-attacker-01" or node.get("role") == "ATTACKER":
+                    if node.get("ip_address"):
+                        candidate_ips.add(node["ip_address"])
+        matched = sorted(candidate_ips & blocked_ips)
+        return matched[0] if matched else None
+
     @app.get("/health")
     async def health():
         return {"status": "ready"}
@@ -93,7 +108,13 @@ def create_portal(dist, lan_ip, role_keys, controller_key):
                                                  "timestamp": event.get("timestamp")})
                 response.update(simulations=list(runs.values()), simulations_available=sample is not None)
             else:
-                response.update(replays=SCENARIO_NAMES, scenarios=SCENARIOS, executions=list(executions.values())[::-1])
+                blocked_data = await read_soc(http, "/api/responses/blocked-ips", {"blocked_ips": []})
+                response.update(
+                    replays=SCENARIO_NAMES,
+                    scenarios=SCENARIOS,
+                    executions=list(executions.values())[::-1],
+                    blocked_ips=blocked_data.get("blocked_ips", []),
+                )
             # Probe only the fixed service from the native host. The victim listener accepts
             # its own and client requests, so the client checks victim availability in-container.
             for node in nodes:
@@ -115,14 +136,17 @@ def create_portal(dist, lan_ip, role_keys, controller_key):
             raise HTTPException(403, "Open the lab page on this origin")
         if scenario not in SCENARIO_NAMES:
             raise HTTPException(404, "Unknown simulation")
-        events = scenario_events(scenario, x_lab_request)
-        try:
-            async with httpx.AsyncClient(timeout=10, trust_env=False) as http:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as http:
+            blocked_ip = await check_attacker_blocked(http)
+            if blocked_ip:
+                raise HTTPException(403, f"Unable to reach target: Attacker IP ({blocked_ip}) is blocked by SOC firewall policy.")
+            events = scenario_events(scenario, x_lab_request)
+            try:
                 reply = await http.post(f"{SOC}/api/events/import", json={"events": events})
                 reply.raise_for_status()
                 result = reply.json()
-        except (httpx.HTTPError, ValueError):
-            raise HTTPException(502, "Could not confirm ingestion with the SOC")
+            except (httpx.HTTPError, ValueError):
+                raise HTTPException(502, "Could not confirm ingestion with the SOC")
         if result.get("accepted", 0) + result.get("duplicates_skipped", 0) != len(events):
             raise HTTPException(502, "The SOC could not confirm every simulation record")
         return {"records": len(events), "run_id": str(x_lab_request)}
@@ -154,9 +178,15 @@ def create_portal(dist, lan_ip, role_keys, controller_key):
                 del executions[next(iter(executions))]
             try:
                 async with httpx.AsyncClient(timeout=6, trust_env=False) as http:
+                    blocked_ip = await check_attacker_blocked(http)
+                    if blocked_ip:
+                        row.update(state="blocked", result=f"Unable to reach target: Attacker IP ({blocked_ip}) is blocked by SOC firewall policy.")
+                        raise HTTPException(403, row["result"])
                     result = await http.post(f"http://{CLIENT}:8080/{scenario}", headers={"X-Lab-Key": controller_key})
                     result.raise_for_status()
                     row.update(state="received", result=result.json())
+            except HTTPException:
+                raise
             except (httpx.HTTPError, ValueError):
                 row.update(state="failed", result="The client or victim fixture did not respond successfully.")
             row["finished_at"] = datetime.now(timezone.utc).isoformat()

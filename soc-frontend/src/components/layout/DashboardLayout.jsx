@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { api } from '../../api/client'
 import { Navbar } from './Navbar'
+import { ApprovalNotificationPing } from './ApprovalNotificationPing'
 
 export function DashboardLayout() {
   const [user, setUser] = useState(undefined)
@@ -44,5 +45,6 @@ export function DashboardLayout() {
       {error && <p role="alert" className="m-4 text-rose-300">{error}</p>}
       <Outlet context={{ user }} />
     </main>
+    <ApprovalNotificationPing />
   </div>
 }
