@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
+import { correlatedIncidents as defaultIncidents } from '../data/mockSecurityData'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { SearchInput } from '../components/ui/SearchInput'
@@ -15,11 +16,7 @@ import {
   BrainCircuit,
   ShieldAlert,
   ChevronDown,
-  ChevronUp,
-  Server,
-  Crosshair,
-  ShieldCheck,
-  RefreshCw
+  ChevronUp
 } from 'lucide-react'
 
 export function Incidents() {
@@ -29,66 +26,32 @@ export function Incidents() {
   const [selectedIncident, setSelectedIncident] = useState(null)
   const [expandedId, setExpandedId] = useState(null)
   const [isBackendLoaded, setIsBackendLoaded] = useState(false)
-  const [loading, setLoading] = useState(true)
-
-  const loadIncidents = async () => {
-    try {
-      setLoading(true)
-      const rawList = await api.getIncidents()
-      if (Array.isArray(rawList)) {
-        const mapped = rawList.map(mapBackendIncident).filter(Boolean)
-        setIncidents(mapped)
-        if (mapped.length > 0) {
-          setSelectedIncident(prev => (prev ? mapped.find(i => i.id === prev.id) || mapped[0] : mapped[0]))
-          setExpandedId(prev => (prev || mapped[0].id))
-        } else {
-          setSelectedIncident(null)
-          setExpandedId(null)
-        }
-        setIsBackendLoaded(true)
-      }
-    } catch (err) {
-      console.info('[Incidents] Query error:', err.message)
-      setIncidents([])
-      setSelectedIncident(null)
-      setIsBackendLoaded(false)
-    } finally {
-      setLoading(false)
-    }
-  }
 
   useEffect(() => {
     let isMounted = true
-    loadIncidents()
-
-    const interval = setInterval(() => {
-      if (isMounted) loadIncidents()
-    }, 5000)
-
-    let debounceTimer = null
-    const ws = api.connectWebSocket(
-      (msg) => {
-        if (!msg) return
-        const msgType = msg.type || msg.event
-        if (['INCIDENT_CREATED', 'INCIDENT_UPDATED', 'SIMULATION_COMPLETED'].includes(msgType)) {
-          clearTimeout(debounceTimer)
-          debounceTimer = setTimeout(() => {
-            if (isMounted) loadIncidents()
-          }, 300)
+    async function loadIncidents() {
+      try {
+        const rawList = await api.getIncidents()
+        if (isMounted && Array.isArray(rawList) && rawList.length > 0) {
+          const mapped = rawList.map(mapBackendIncident).filter(Boolean)
+          if (mapped.length > 0) {
+            setIncidents(mapped)
+            setSelectedIncident(mapped[0])
+            setExpandedId(mapped[0].id)
+            setIsBackendLoaded(true)
+          }
         }
-      },
-      () => {},
-      () => {}
-    )
-
-    return () => {
-      isMounted = false
-      clearInterval(interval)
-      clearTimeout(debounceTimer)
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.close()
+      } catch (err) {
+        console.info('[Incidents] Using simulated incidents fallback:', err.message)
+        if (isMounted) {
+          setIncidents(defaultIncidents)
+          setSelectedIncident(defaultIncidents[0])
+          setExpandedId(defaultIncidents[0]?.id)
+        }
       }
     }
+    loadIncidents()
+    return () => { isMounted = false }
   }, [])
 
   const filtered = incidents.filter(inc =>
@@ -117,27 +80,21 @@ export function Incidents() {
             {isBackendLoaded && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Incidents ({incidents.length})
+                Live Incidents Ingested
               </span>
             )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Correlated multi-agent incident clusters with verified evidence provenance and single-case consolidation
+            Prioritized security cases generated from correlated attack chains with end-to-end audit lifecycles
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={loadIncidents} disabled={loading}>
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-          <div className="w-full md:w-72">
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Search incident, IP, user..."
-            />
-          </div>
+        <div className="w-full md:w-72">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search incident, threat, IP..."
+          />
         </div>
       </div>
 
@@ -146,16 +103,10 @@ export function Incidents() {
         {/* Incidents Cards Column */}
         <div className="lg:col-span-2 space-y-4">
           {filtered.length === 0 ? (
-            <div className="rounded-2xl p-12 bg-[#0d121c] border border-[#1e2736] text-center text-slate-500 font-mono text-xs shadow-xl">
-              <ShieldCheck className="w-10 h-10 text-emerald-400/60 mx-auto mb-3" />
-              <p className="font-bold text-white text-sm">0 Correlated Incidents</p>
-              <p className="text-xs text-slate-400 mt-1.5 max-w-md mx-auto">
-                No active multi-agent incidents. The Correlation Agent requires cross-domain corroboration from at least two specialized agents before generating an incident.
-              </p>
-              <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-950/40 border border-purple-500/30 text-purple-300 text-[11px]">
-                <Crosshair className="w-3.5 h-3.5 text-purple-400" />
-                <span>Trigger a Multi-Stage Attack in the Lab to observe synthesis</span>
-              </div>
+            <div className="rounded-2xl p-12 bg-[#0d121c] border border-[#1e2736] text-center text-slate-500 font-mono text-xs">
+              <Flame className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+              <p className="font-semibold text-slate-400">No Incidents Found</p>
+              <p className="text-[11px] text-slate-500 mt-1">No security incidents match criteria. Correlate telemetry or run a simulation.</p>
             </div>
           ) : (
             filtered.map(inc => {
@@ -168,8 +119,8 @@ export function Incidents() {
                   layout
                   className={`rounded-2xl p-5 bg-[#0d121c] border transition-all duration-200 ${
                     isSelected
-                      ? 'border-purple-500/60 shadow-[0_0_20px_rgba(168,85,247,0.25)]'
-                      : 'border-[#1e2736] hover:border-purple-500/30'
+                      ? 'border-purple-500/60 shadow-[0_0_20px_rgba(168,85,247,0.2)]'
+                      : 'border-[#1e2736] hover:border-slate-700'
                   }`}
                 >
                   <div
@@ -181,60 +132,60 @@ export function Incidents() {
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-xs text-purple-300 bg-purple-950/50 px-2.5 py-1 rounded-lg border border-purple-800/40">
+                        <span className="font-mono font-bold text-sm text-purple-300 bg-purple-950/50 px-2.5 py-1 rounded-lg border border-purple-800/40">
                           {inc.id}
                         </span>
-                        <h2 className="font-bold text-white text-sm hover:text-purple-300 transition-colors">
-                          {inc.title}
-                        </h2>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge type={inc.severity}>{inc.severity}</Badge>
-                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#111827] text-purple-300 border border-purple-800/30 font-bold">
-                          Risk: {inc.riskScore}/100
+                        <Badge type={inc.severity} size="xs" />
+                        <span className="text-xs px-2 py-0.5 rounded bg-[#162030] text-slate-300 font-mono">
+                          {inc.relatedEventsCount} Correlated Events
                         </span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
-                        )}
+                      </div>
+
+                      <div className="flex items-center gap-3 text-xs text-slate-400">
+                        <span className="flex items-center gap-1 font-mono text-[11px]">
+                          <Clock className="w-3 h-3 text-slate-500" />
+                          {inc.detectedTime}
+                        </span>
+                        {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono text-slate-400 pt-2 border-t border-[#182130]">
+                    <h3 className="text-base font-bold text-white mt-1">
+                      {inc.title}
+                    </h3>
+                    <div className="text-xs font-semibold text-rose-300 mt-0.5">
+                      {inc.threatName}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-slate-400">
                       <div>
-                        <span className="text-slate-500 text-[10px] uppercase">Origin IP:</span>{' '}
-                        <span className="text-white font-semibold">{inc.sourceIp}</span>
+                        <span>Source IP: </span>
+                        <strong className="font-mono text-cyan-300">{inc.sourceIp}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 text-[10px] uppercase">Target Entity:</span>{' '}
-                        <span className="text-white font-semibold">{inc.target}</span>
+                        <span>Assigned: </span>
+                        <strong className="text-slate-200">{inc.assignedAnalyst}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 text-[10px] uppercase">Signals Linked:</span>{' '}
-                        <span className="text-purple-300 font-bold">{inc.relatedEventsCount} events</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 text-[10px] uppercase">Confidence:</span>{' '}
-                        <span className="text-emerald-400 font-bold">{inc.correlationConfidence}%</span>
+                        <span>Status: </span>
+                        <strong className="text-purple-300">{inc.status}</strong>
                       </div>
                     </div>
                   </div>
 
-                  {/* Expanded Forensics Details */}
+                  {/* Expanded Details Drawer */}
                   <AnimatePresence>
                     {isExpanded && (
                       <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="mt-4 pt-4 border-t border-[#182130] space-y-4"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="mt-4 pt-4 border-t border-[#182130] space-y-3"
                       >
-                        {/* LLM Synthesis Box */}
-                        <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-500/30 text-xs">
-                          <div className="flex items-center gap-2 text-purple-300 font-bold mb-1">
-                            <BrainCircuit className="w-4 h-4" />
-                            <span>Multi-Agent AI Diagnostic Synthesis</span>
+                        <div className="p-3.5 rounded-xl bg-[#090d16] border border-[#1e2736] text-xs text-slate-300 space-y-1.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
+                            <BrainCircuit className="w-3.5 h-3.5" />
+                            <span>Synthesized LLM Observation</span>
                           </div>
                           <p className="leading-relaxed text-[11px] text-slate-300">
                             {inc.llmObservation}
@@ -333,7 +284,7 @@ export function Incidents() {
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl p-8 bg-[#0d121c] border border-[#1e2736] text-center text-slate-500 text-xs font-mono shadow-xl">
+            <div className="rounded-2xl p-8 bg-[#0d121c] border border-[#1e2736] text-center text-slate-500 text-xs font-mono">
               <Clock className="w-6 h-6 text-slate-600 mx-auto mb-2" />
               <p>Select an incident to view forensic timeline</p>
             </div>

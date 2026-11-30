@@ -251,40 +251,8 @@ export function MultiAgentPipeline() {
 
   useEffect(() => {
     fetchAllData()
-    const interval = setInterval(fetchAllData, 10000)
-
-    let debounceTimer = null
-    const ws = api.connectWebSocket(
-      (msg) => {
-        if (!msg) return
-        const msgType = msg.type || msg.event
-        if ([
-          'AGENT_FINDING_RECORDED',
-          'EVENT_PROCESSED',
-          'INCIDENT_CREATED',
-          'INCIDENT_UPDATED',
-          'SIMULATION_STARTED',
-          'SIMULATION_COMPLETED',
-          'DETECTION_TRIGGERED',
-          'AGENT_STATUS_CHANGED'
-        ].includes(msgType)) {
-          clearTimeout(debounceTimer)
-          debounceTimer = setTimeout(() => {
-            fetchAllData()
-          }, 350)
-        }
-      },
-      () => {},
-      () => {}
-    )
-
-    return () => {
-      clearInterval(interval)
-      clearTimeout(debounceTimer)
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.close()
-      }
-    }
+    const interval = setInterval(fetchAllData, 15000)
+    return () => clearInterval(interval)
   }, [])
 
   // Action Handlers
@@ -344,9 +312,9 @@ export function MultiAgentPipeline() {
     return map
   }, [allEvents])
 
-  // Stage 1: Individual Agent Findings Filtered & Deduplicated
+  // Stage 1: Individual Agent Findings Filtered
   const individualAgentFindings = useMemo(() => {
-    const filtered = findings.filter((f) => {
+    return findings.filter((f) => {
       if (selectedAgentFilter !== 'ALL') {
         const targetClean = selectedAgentFilter.replace(' Agent', '').toLowerCase()
         const agentClean = (f.agent_name || '').replace(' Agent', '').toLowerCase()
@@ -365,40 +333,6 @@ export function MultiAgentPipeline() {
       }
       return true
     })
-
-    // Group repeating findings with identical agent + title + pivot to prevent alert fatigue
-    const groupedMap = new Map()
-    for (const f of filtered) {
-      const pivot = f.evidence?.source_ip || f.evidence?.host || f.evidence?.username || f.evidence?.pivot_entity || ''
-      const key = `${f.agent_name || ''}::${f.title || ''}::${pivot}`
-
-      const evIds = Array.isArray(f.evidence?.event_ids)
-        ? f.evidence.event_ids
-        : f.evidence?.event_id ? [f.evidence.event_id] : (f.source_event_ids || [])
-
-      if (!groupedMap.has(key)) {
-        groupedMap.set(key, {
-          ...f,
-          groupedCount: 1,
-          aggregatedEventIds: [...evIds],
-          latestTimestamp: f.created_at || f.timestamp
-        })
-      } else {
-        const existing = groupedMap.get(key)
-        existing.groupedCount += 1
-        const combinedEvs = new Set([...existing.aggregatedEventIds, ...evIds])
-        existing.aggregatedEventIds = Array.from(combinedEvs)
-        if ((f.confidence || 0) > (existing.confidence || 0)) {
-          existing.confidence = f.confidence
-        }
-        if (new Date(f.created_at || f.timestamp) > new Date(existing.latestTimestamp)) {
-          existing.latestTimestamp = f.created_at || f.timestamp
-          existing.created_at = f.created_at || f.timestamp
-        }
-      }
-    }
-
-    return Array.from(groupedMap.values())
   }, [findings, selectedAgentFilter, selectedSeverityFilter, searchQuery])
 
   // Stage 2: Correlation Agent Findings & Incidents
@@ -425,7 +359,7 @@ export function MultiAgentPipeline() {
   const pendingApprovalActions = useMemo(() => {
     return responses.filter((r) => {
       return (
-        (r.status === 'PENDING_APPROVAL' || r.status === 'RECOMMENDED') &&
+        (r.status === 'PENDING_APPROVAL' || r.status === 'RECOMMENDED' || !r.executed_at) &&
         r.requires_approval !== false
       )
     })
@@ -667,7 +601,7 @@ export function MultiAgentPipeline() {
                 : 'bg-white/5 text-slate-300 hover:bg-white/10'
             }`}
           >
-            <span className="px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-200 text-[9px] font-bold">STAGE 1</span>
+            <span className="w-4 h-4 rounded-full bg-purple-500/30 text-purple-200 flex items-center justify-center text-[10px]">1</span>
             <span>Agent Findings</span>
             <span className="px-1.5 py-0.5 rounded bg-purple-400/20 text-purple-200 text-[10px]">{totalFindingsCount || findings.length}</span>
           </button>
@@ -680,7 +614,7 @@ export function MultiAgentPipeline() {
                 : 'bg-white/5 text-slate-300 hover:bg-white/10'
             }`}
           >
-            <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/30 text-fuchsia-200 text-[9px] font-bold">STAGE 2</span>
+            <span className="w-4 h-4 rounded-full bg-fuchsia-500/30 text-fuchsia-200 flex items-center justify-center text-[10px]">2</span>
             <span>Correlation Agent</span>
             <span className="px-1.5 py-0.5 rounded bg-fuchsia-400/20 text-fuchsia-200 text-[10px]">{correlationFindings.length || incidents.length}</span>
           </button>
@@ -693,7 +627,7 @@ export function MultiAgentPipeline() {
                 : 'bg-white/5 text-slate-300 hover:bg-white/10'
             }`}
           >
-            <span className="px-1.5 py-0.5 rounded bg-teal-500/30 text-teal-200 text-[9px] font-bold">STAGE 3</span>
+            <span className="w-4 h-4 rounded-full bg-teal-500/30 text-teal-200 flex items-center justify-center text-[10px]">3</span>
             <span>LLM Threat Findings</span>
             <span className="px-1.5 py-0.5 rounded bg-teal-400/20 text-teal-200 text-[10px]">{llmIncidentFindings.length}</span>
           </button>
@@ -706,7 +640,7 @@ export function MultiAgentPipeline() {
                 : 'bg-white/5 text-slate-300 hover:bg-white/10'
             }`}
           >
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/30 text-amber-200 text-[9px] font-bold">STAGE 4</span>
+            <span className="w-4 h-4 rounded-full bg-amber-500/30 text-amber-200 flex items-center justify-center text-[10px]">4</span>
             <span>Containment: Auto vs Manual</span>
             <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px]">{responses.length}</span>
           </button>
@@ -779,10 +713,9 @@ export function MultiAgentPipeline() {
               const isSelected = selectedAgentFilter === agentName
               const targetClean = agentName === 'ALL' ? '' : agentName.replace(' Agent', '').toLowerCase()
               const agentStat = agentStatuses.find(a => (a.name || '').toLowerCase().includes(targetClean))
-              const localMatchingCount = findings.filter((f) => (f.agent_name || '').toLowerCase().includes(targetClean)).length
               const count = agentName === 'ALL'
-                ? Math.max(totalFindingsCount || 0, findings.length)
-                : Math.max(agentStat?.total_findings || 0, localMatchingCount)
+                ? (totalFindingsCount || findings.length)
+                : (agentStat ? agentStat.total_findings : findings.filter((f) => (f.agent_name || '').toLowerCase().includes(targetClean)).length)
 
               return (
                 <button
@@ -868,14 +801,7 @@ export function MultiAgentPipeline() {
 
                     {/* Finding Title & Description */}
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-sm font-semibold text-white leading-snug">{finding.title}</h4>
-                        {finding.groupedCount > 1 && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 whitespace-nowrap">
-                            {finding.groupedCount} Detections Grouped
-                          </span>
-                        )}
-                      </div>
+                      <h4 className="text-sm font-semibold text-white leading-snug">{finding.title}</h4>
                       <p className="text-xs text-slate-300 mt-1 leading-relaxed">{finding.description}</p>
                     </div>
 
@@ -989,7 +915,7 @@ export function MultiAgentPipeline() {
 
             <div className="flex items-center gap-2 text-xs font-mono text-fuchsia-300">
               <span className="px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-500/30 font-semibold">
-                {incidents.length} Established Incident Correlation{incidents.length !== 1 ? 's' : ''} ({correlationFindings.length || incidents.length} Signals)
+                {incidents.length} Established Incident Correlation{incidents.length !== 1 ? 's' : ''}
               </span>
             </div>
           </div>
