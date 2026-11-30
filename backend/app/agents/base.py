@@ -109,10 +109,60 @@ class BaseAgent:
         if isinstance(evidence, dict) and "event_ids" in evidence:
             evidence["event_ids"] = normalized_event_ids
 
+        # Check for incident association in evidence
+        assoc_incident_id = None
+        if isinstance(evidence, dict):
+            assoc_incident_id = evidence.get("incident_id")
+            if assoc_incident_id in ["unassigned", "None", ""]:
+                assoc_incident_id = None
+
+        # 1. Deduplication for downstream agents attached to an incident
+        if assoc_incident_id:
+            existing = self.db.query(AgentFinding).filter(
+                AgentFinding.agent_name == self.name,
+                AgentFinding.incident_id == assoc_incident_id
+            ).first()
+            if existing:
+                existing.run_id = self.run_id
+                existing.title = title
+                existing.severity = severity.upper()
+                existing.confidence = confidence
+                existing.description = description
+                existing.evidence = evidence
+                existing.recommendations = recommendations
+                existing.source_event_ids = sorted(list(set((existing.source_event_ids or []) + normalized_event_ids)))
+                self.db.commit()
+                self.findings.append(existing)
+                self.log("INFO", f"Updated existing finding {existing.finding_id} for incident {assoc_incident_id}")
+                return existing
+
+        # 2. Deduplication for domain agents evaluating the same source events
+        if normalized_event_ids:
+            candidates = self.db.query(AgentFinding).filter(
+                AgentFinding.agent_name == self.name,
+                AgentFinding.title == title
+            ).all()
+            for cand in candidates:
+                cand_eids = sorted(list({str(x).strip() for x in (cand.source_event_ids or []) if x}))
+                if cand_eids == normalized_event_ids:
+                    cand.run_id = self.run_id
+                    cand.severity = severity.upper()
+                    cand.confidence = confidence
+                    cand.description = description
+                    cand.evidence = evidence
+                    cand.recommendations = recommendations
+                    if assoc_incident_id and not cand.incident_id:
+                        cand.incident_id = assoc_incident_id
+                    self.db.commit()
+                    self.findings.append(cand)
+                    self.log("INFO", f"Idempotent match: reused existing finding {cand.finding_id}")
+                    return cand
+
         finding = AgentFinding(
             finding_id=fid,
             run_id=self.run_id,
             agent_name=self.name,
+            incident_id=assoc_incident_id,
             title=title,
             severity=severity.upper(),
             confidence=confidence,

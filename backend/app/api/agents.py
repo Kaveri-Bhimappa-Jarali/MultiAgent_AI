@@ -1,27 +1,62 @@
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from datetime import datetime, timezone
 
 from app.database import get_db
 from app.models.agent import AgentExecution, AgentFinding
 from app.schemas.agent import AgentExecutionResponse, AgentFindingResponse, AgentStatusItem, AgentRunRequest
 from app.agents.orchestrator import AGENT_REGISTRY, MultiAgentSOCEngine
+from app.services.time_utils import ensure_utc
 
 router = APIRouter(prefix="/agents", tags=["Agents"])
 
 @router.get("/status", response_model=List[AgentStatusItem])
 def get_agents_status(db: Session = Depends(get_db)):
     status_list = []
+    now = datetime.now(timezone.utc)
     for name, AgentCls in AGENT_REGISTRY.items():
         last_exec = db.query(AgentExecution).filter(AgentExecution.agent_name == name).order_by(AgentExecution.start_time.desc()).first()
         total_findings = db.query(AgentFinding).filter(AgentFinding.agent_name == name).count()
+        total_runs = db.query(AgentExecution).filter(AgentExecution.agent_name == name).count()
+
+        computed_status = "IDLE"
+        duration_ms = 0
+        current_task = "Standby - awaiting relevant telemetry"
+        last_error = None
+
+        if last_exec:
+            duration_ms = last_exec.duration_ms or 0
+            current_task = last_exec.input_summary or "Execution cycle completed"
+            last_error = last_exec.error_message
+
+            exec_time = ensure_utc(last_exec.end_time or last_exec.start_time)
+            age_seconds = (now - exec_time).total_seconds()
+
+            if last_exec.status == "RUNNING":
+                computed_status = "ACTIVE"
+            elif last_exec.status == "FAILED":
+                if age_seconds < 60:
+                    computed_status = "ERROR"
+                else:
+                    computed_status = "IDLE"
+            elif last_exec.status == "COMPLETED":
+                if age_seconds < 45:
+                    computed_status = "DETECTING" if (last_exec.findings_count and last_exec.findings_count > 0) else "COMPLETED"
+                else:
+                    computed_status = "IDLE"
+
         status_list.append(AgentStatusItem(
             name=name,
             role_description=AgentCls.description,
-            status=last_exec.status if last_exec else "IDLE",
+            status=computed_status,
             last_run_time=last_exec.start_time if last_exec else None,
             total_findings=total_findings,
-            health="HEALTHY" if (not last_exec or last_exec.status != "FAILED") else "ERROR"
+            health="HEALTHY" if (not last_exec or last_exec.status != "FAILED") else "ERROR",
+            events_processed=total_runs,
+            current_task=current_task,
+            duration_ms=duration_ms,
+            last_error=last_error
         ))
     return status_list
 

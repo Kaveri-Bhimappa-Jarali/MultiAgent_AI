@@ -21,14 +21,27 @@ import joblib
 import pathlib
 from datetime import datetime, timezone
 from typing import Dict, Any, Tuple, List, Optional
-import numpy as np
-import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.preprocessing import RobustScaler
-from sklearn.metrics import (
-    accuracy_score, precision_score, recall_score, f1_score,
-    confusion_matrix, roc_auc_score
-)
+
+try:
+    import numpy as np
+except (ImportError, Exception):
+    np = None
+
+try:
+    import pandas as pd
+except (ImportError, Exception):
+    pd = None
+
+try:
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.preprocessing import RobustScaler
+    from sklearn.metrics import (
+        accuracy_score, precision_score, recall_score, f1_score,
+        confusion_matrix, roc_auc_score
+    )
+    SKLEARN_AVAILABLE = True
+except (ImportError, Exception):
+    SKLEARN_AVAILABLE = False
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent.parent
 DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
@@ -224,6 +237,12 @@ def run_realtime_flow_inference(flow_dict: Dict[str, Any]) -> Dict[str, Any]:
                 default_val = medians.get(f, 0.0) if medians else 0.0
                 row.append(float(default_val))
                 missing_features.append(f)
+
+    if np is None or not SKLEARN_AVAILABLE:
+        return {
+            "ml_evaluated": False,
+            "reason": "Machine learning libraries unavailable in current sandbox environment."
+        }
 
     arr = np.array(row, dtype=float).reshape(1, -1)
     try:

@@ -20,11 +20,11 @@ class AnomalyDetectionAgent(BaseAgent):
             if score > max_anomaly_score:
                 max_anomaly_score = score
                 
-            if (is_anomaly and score >= 65.0) or score >= 68.0:
+            if is_anomaly or score >= 55.0 or (evt.severity in ["HIGH", "CRITICAL"] and score >= 45.0):
                 anomalies_detected.append({
                     "event_id": evt.event_id,
                     "score": score,
-                    "indicators": indicators,
+                    "indicators": indicators or ["Multivariate anomaly flagged by Isolation Forest estimator"],
                     "host": evt.host,
                     "user": evt.username,
                     "event_type": evt.event_type
@@ -46,13 +46,13 @@ class AnomalyDetectionAgent(BaseAgent):
                     "username": top_anomaly["user"],
                     "total_anomalous_events": len(anomalies_detected),
                     "top_anomalous_event_id": top_anomaly["event_id"],
-                    "event_ids": [top_anomaly["event_id"]]
+                    "event_ids": [a["event_id"] for a in anomalies_detected[:10]]
                 },
                 recommendations=[
                     "Cross-reference user normal baseline activity profile",
                     "Monitor subsequent flows for lateral movement attempts"
                 ],
-                source_event_ids=[top_anomaly["event_id"]]
+                source_event_ids=[a["event_id"] for a in anomalies_detected[:10]]
             )
 
         return {

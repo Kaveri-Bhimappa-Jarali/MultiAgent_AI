@@ -1,7 +1,7 @@
 from typing import Dict, Any, List
 from app.agents.base import BaseAgent
 from app.models.event import SecurityEvent
-from app.services.threat_intel_service import lookup_indicator
+from app.services.threat_intel_service import lookup_indicator, seed_threat_intelligence
 
 class ThreatIntelligenceAgent(BaseAgent):
     name = "Threat Intelligence Agent"
@@ -11,6 +11,9 @@ class ThreatIntelligenceAgent(BaseAgent):
     def analyze(self, context: Dict[str, Any]) -> Dict[str, Any]:
         events: List[SecurityEvent] = context.get("events", [])
         self.log("INFO", f"Harvesting observables from {len(events)} telemetry events for CTI correlation")
+
+        # Ensure threat database has baseline indicators seeded
+        seed_threat_intelligence(self.db)
 
         # Collect unique IPs, domains, hashes
         ips = {e.source_ip for e in events if e.source_ip} | {e.destination_ip for e in events if e.destination_ip}

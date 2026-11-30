@@ -51,11 +51,73 @@ class EndpointAgent(BaseAgent):
                             "process_name": e.process_name,
                             "command_line": e.command_line,
                             "user": e.username,
+                            "mitre_technique": "T1059.001",
                             "event_ids": [e.event_id]
                         },
                         recommendations=[
                             f"Collect script block logs and dump process memory on {e.host}",
                             "Kill offending process PID and isolate endpoint"
+                        ],
+                        source_event_ids=[e.event_id]
+                    )
+                    findings_count += 1
+                elif any(k in cmd for k in ["bash -i", "sh -i", "nc -e", "ncat ", "/dev/tcp/", "python -c", "python3 -c"]):
+                    self.record_finding(
+                        title=f"Interactive / Reverse Shell Invocations on {e.host}",
+                        severity="CRITICAL",
+                        confidence=0.96,
+                        description=f"Adversarial interactive shell spawn detected on host {e.host}: '{e.command_line}'.",
+                        evidence={
+                            "host": e.host,
+                            "process_name": e.process_name,
+                            "command_line": e.command_line,
+                            "user": e.username,
+                            "mitre_technique": "T1059.004",
+                            "event_ids": [e.event_id]
+                        },
+                        recommendations=[
+                            f"Immediately terminate shell process on {e.host}",
+                            "Isolate endpoint and check for listening persistence ports"
+                        ],
+                        source_event_ids=[e.event_id]
+                    )
+                    findings_count += 1
+                elif any(k in cmd for k in ["curl http", "wget http", "chmod +x /tmp", "chmod 777 /tmp"]):
+                    self.record_finding(
+                        title=f"Ingress Tool Transfer / Suspicious Staging on {e.host}",
+                        severity="HIGH",
+                        confidence=0.90,
+                        description=f"Host {e.host} executed binary downloader or staged executable permissions: '{e.command_line}'.",
+                        evidence={
+                            "host": e.host,
+                            "command_line": e.command_line,
+                            "user": e.username,
+                            "mitre_technique": "T1105",
+                            "event_ids": [e.event_id]
+                        },
+                        recommendations=[
+                            f"Quarantine staged files in /tmp on {e.host}",
+                            "Inspect proxy/firewall logs for remote download IP"
+                        ],
+                        source_event_ids=[e.event_id]
+                    )
+                    findings_count += 1
+                elif e.severity in ["HIGH", "CRITICAL"]:
+                    self.record_finding(
+                        title=f"Suspicious Host Process Execution on {e.host}",
+                        severity=e.severity,
+                        confidence=0.88,
+                        description=f"High-severity process activity detected on host {e.host}: '{e.command_line or e.process_name}'.",
+                        evidence={
+                            "host": e.host,
+                            "process_name": e.process_name,
+                            "command_line": e.command_line,
+                            "user": e.username,
+                            "event_ids": [e.event_id]
+                        },
+                        recommendations=[
+                            f"Audit parent-child process relationship on {e.host}",
+                            "Verify whether process execution aligns with approved operational baseline"
                         ],
                         source_event_ids=[e.event_id]
                     )
@@ -73,6 +135,7 @@ class EndpointAgent(BaseAgent):
                         "user": e.username,
                         "username": e.username,
                         "command": e.command_line,
+                        "mitre_technique": "T1548",
                         "event_ids": [e.event_id]
                     },
                     recommendations=[
@@ -86,7 +149,7 @@ class EndpointAgent(BaseAgent):
             # 3. File staging check
             elif e.event_type == "file_access":
                 fpath = (e.file_path or "").lower()
-                if any(p in fpath for p in ["sam", "shadow", "backup.sql", "passwords", "secret"]):
+                if any(p in fpath for p in ["sam", "shadow", "backup.sql", "passwords", "secret", "exfil", "tar.gz"]):
                     self.record_finding(
                         title=f"Sensitive Data Access on {e.host}",
                         severity="HIGH",
@@ -98,6 +161,7 @@ class EndpointAgent(BaseAgent):
                             "username": e.username,
                             "file_path": e.file_path,
                             "action": e.file_action,
+                            "mitre_technique": "T1005",
                             "event_ids": [e.event_id]
                         },
                         recommendations=[

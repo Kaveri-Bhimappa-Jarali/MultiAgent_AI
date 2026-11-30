@@ -54,6 +54,36 @@ SAMPLE_THREAT_INDICATORS = [
         "severity": "CRITICAL",
         "tags": ["Dropper", "PowerShell", "Ransomware"],
         "description": "Obfuscated PowerShell loader script designed to execute in-memory shellcode."
+    },
+    {
+        "indicator_type": "IP",
+        "indicator_value": "185.220.101.45",
+        "threat_name": "TOR Exit Node / SSH Brute-Force Botnet",
+        "threat_actor": "Storm-0501",
+        "confidence": 0.94,
+        "severity": "HIGH",
+        "tags": ["TorExit", "BruteForce", "CredentialStuffing", "SSH"],
+        "description": "Observed high-volume automated SSH authentication attacks and password spray targeting Linux identity portals."
+    },
+    {
+        "indicator_type": "IP",
+        "indicator_value": "192.168.56.20",
+        "threat_name": "Adversary Emulation Node (Lab Attacker VM)",
+        "threat_actor": "RedTeam-Lab",
+        "confidence": 0.95,
+        "severity": "HIGH",
+        "tags": ["LabAttacker", "Nmap", "Hydra", "Reconnaissance"],
+        "description": "Identified adversary emulation source IP generating active multi-vector offensive operations against victim assets."
+    },
+    {
+        "indicator_type": "IP",
+        "indicator_value": "192.168.56.1",
+        "threat_name": "Lab Host Gateway (Simulated Ingress Source)",
+        "threat_actor": "Lab-Operator",
+        "confidence": 0.90,
+        "severity": "MEDIUM",
+        "tags": ["LabGateway", "HostOnly", "SimulationSource"],
+        "description": "Host-only adapter ingress source dispatching attack simulations and security assessment telemetry."
     }
 ]
 

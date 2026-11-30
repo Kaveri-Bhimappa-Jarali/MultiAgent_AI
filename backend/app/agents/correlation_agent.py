@@ -243,7 +243,7 @@ class CorrelationAgent(BaseAgent):
             # 3. At least TWO distinct findings with valid provenance and at least TWO distinct source events.
             primary_domains = {
                 f.agent_name for f in cluster_findings 
-                if f.agent_name in ["Authentication Agent", "Endpoint Agent", "Network Monitoring Agent", "Malicious Behaviour Agent"]
+                if f.agent_name in SPECIALIZED_DETECTION_AGENTS
             }
 
             if target_incident is None:

@@ -779,9 +779,10 @@ export function MultiAgentPipeline() {
               const isSelected = selectedAgentFilter === agentName
               const targetClean = agentName === 'ALL' ? '' : agentName.replace(' Agent', '').toLowerCase()
               const agentStat = agentStatuses.find(a => (a.name || '').toLowerCase().includes(targetClean))
+              const localMatchingCount = findings.filter((f) => (f.agent_name || '').toLowerCase().includes(targetClean)).length
               const count = agentName === 'ALL'
-                ? (totalFindingsCount || findings.length)
-                : (agentStat ? agentStat.total_findings : findings.filter((f) => (f.agent_name || '').toLowerCase().includes(targetClean)).length)
+                ? Math.max(totalFindingsCount || 0, findings.length)
+                : Math.max(agentStat?.total_findings || 0, localMatchingCount)
 
               return (
                 <button

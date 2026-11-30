@@ -16,6 +16,8 @@ from app.agents.correlation_agent import CorrelationAgent
 from app.agents.attack_path_agent import AttackPathAgent
 from app.agents.investigation_agent import InvestigationAgent
 from app.agents.response_agent import ResponseAgent
+from app.models.agent import AgentFinding
+from app.services.time_utils import utc_isoformat
 
 AGENT_REGISTRY = {
     "Network Monitoring Agent": NetworkMonitoringAgent,
@@ -44,6 +46,8 @@ class MultiAgentSOCEngine:
         Coordinates execution of the multi-agent SOC pipeline.
         Passes shared context, runs agents in dependency sequence, records telemetries.
         """
+        from app.services.broadcaster import broadcaster
+
         batch_id = f"BATCH-{uuid.uuid4().hex[:8].upper()}"
         
         # Load events if not directly provided
@@ -62,11 +66,18 @@ class MultiAgentSOCEngine:
                 # Load latest 100 unprocessed or recent events
                 events = self.db.query(SecurityEvent).order_by(SecurityEvent.timestamp.desc()).limit(100).all()
 
+        # If downstream agent selected without explicit incident_id, resolve latest incident
+        target_incident_id = incident_id
+        if not target_incident_id and agent_filter in ["Attack-Path Analysis Agent", "Investigation Agent", "Response Agent"]:
+            latest_inc = self.db.query(Incident).order_by(Incident.created_at.desc()).first()
+            if latest_inc:
+                target_incident_id = latest_inc.incident_id
+
         shared_context = {
             "batch_id": batch_id,
-            "incident_id": incident_id,
+            "incident_id": target_incident_id,
             "events": events or [],
-            "summary": f"Pipeline execution over {len(events or [])} events (Incident: {incident_id or 'General'})"
+            "summary": f"Pipeline execution over {len(events or [])} events (Incident: {target_incident_id or 'General'})"
         }
 
         agent_results = []
@@ -74,8 +85,18 @@ class MultiAgentSOCEngine:
         if agent_filter and agent_filter in AGENT_REGISTRY:
             AgentClass = AGENT_REGISTRY[agent_filter]
             agent_instance = AgentClass(self.db)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": agent_instance.name,
+                "status": "RUNNING"
+            })
             res = agent_instance.execute(shared_context)
             agent_results.append(res)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": agent_instance.name,
+                "status": res["status"],
+                "duration_ms": res.get("duration_ms", 0),
+                "findings_count": len(res.get("findings", []))
+            })
         elif incident_id:
             # Investigating an established incident
             downstream_agents = [
@@ -85,8 +106,19 @@ class MultiAgentSOCEngine:
             ]
             for AgentClass in downstream_agents:
                 agent_instance = AgentClass(self.db)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent_instance.name,
+                    "status": "RUNNING",
+                    "incident_id": incident_id
+                })
                 res = agent_instance.execute(shared_context)
                 agent_results.append(res)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent_instance.name,
+                    "status": res["status"],
+                    "duration_ms": res.get("duration_ms", 0),
+                    "findings_count": len(res.get("findings", []))
+                })
 
             inc = self.db.query(Incident).filter(Incident.incident_id == incident_id).first()
             if inc:
@@ -104,33 +136,86 @@ class MultiAgentSOCEngine:
             ]
             for AgentClass in detection_agents:
                 agent_instance = AgentClass(self.db)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent_instance.name,
+                    "status": "RUNNING"
+                })
                 res = agent_instance.execute(shared_context)
                 agent_results.append(res)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent_instance.name,
+                    "status": res["status"],
+                    "duration_ms": res.get("duration_ms", 0),
+                    "findings_count": len(res.get("findings", []))
+                })
 
             # Correlation Agent evaluates persisted findings
             corr_agent = CorrelationAgent(self.db)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": corr_agent.name,
+                "status": "RUNNING"
+            })
             corr_res = corr_agent.execute(shared_context)
             agent_results.append(corr_res)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": corr_agent.name,
+                "status": corr_res["status"],
+                "duration_ms": corr_res.get("duration_ms", 0),
+                "findings_count": len(corr_res.get("findings", []))
+            })
 
             # Downstream execution only for established / updated incidents
-            incident_ids = corr_res.get("data", {}).get("incident_ids", [])
+            created_inc_ids = corr_res.get("data", {}).get("incidents_created", [])
+            updated_inc_ids = corr_res.get("data", {}).get("incidents_updated", [])
+            incident_ids = list(set(created_inc_ids + updated_inc_ids))
+            
+            # Explicit incident requested by caller if applicable
+            if incident_id and incident_id not in incident_ids:
+                incident_ids.append(incident_id)
+
             for inc_id in incident_ids:
                 inc_context = dict(shared_context)
                 inc_context["incident_id"] = inc_id
 
-                path_agent = AttackPathAgent(self.db)
-                agent_results.append(path_agent.execute(inc_context))
-
-                inv_agent = InvestigationAgent(self.db)
-                agent_results.append(inv_agent.execute(inc_context))
-
-                resp_agent = ResponseAgent(self.db)
-                agent_results.append(resp_agent.execute(inc_context))
+                for AgentCls in [AttackPathAgent, InvestigationAgent, ResponseAgent]:
+                    down_agent = AgentCls(self.db)
+                    broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                        "name": down_agent.name,
+                        "status": "RUNNING",
+                        "incident_id": inc_id
+                    })
+                    res = down_agent.execute(inc_context)
+                    agent_results.append(res)
+                    broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                        "name": down_agent.name,
+                        "status": res["status"],
+                        "duration_ms": res.get("duration_ms", 0),
+                        "findings_count": len(res.get("findings", []))
+                    })
 
                 inc = self.db.query(Incident).filter(Incident.incident_id == inc_id).first()
                 if inc:
                     from app.services.risk_service import calculate_incident_risk
                     calculate_incident_risk(self.db, inc)
+
+        # Collect and broadcast all newly generated findings across all executed agents
+        new_fids = []
+        for res in agent_results:
+            new_fids.extend(res.get("findings", []))
+        if new_fids:
+            new_f_objs = self.db.query(AgentFinding).filter(AgentFinding.finding_id.in_(new_fids)).all()
+            for af in new_f_objs:
+                broadcaster.publish_sync("AGENT_FINDING_RECORDED", {
+                    "id": af.id,
+                    "finding_id": af.finding_id,
+                    "agent_name": af.agent_name,
+                    "title": af.title,
+                    "severity": af.severity,
+                    "confidence": af.confidence,
+                    "description": af.description,
+                    "incident_id": af.incident_id,
+                    "created_at": utc_isoformat(af.created_at)
+                })
 
         return {
             "batch_id": batch_id,
@@ -146,20 +231,29 @@ class MultiAgentSOCEngine:
         findings: Optional[List[Any]] = None
     ) -> Dict[str, Any]:
         """
-        Event-driven selective execution: Triggers only the relevant specialized agents
-        for an incoming event and any generated findings, preventing wasted cycles and recursive loops.
+        Event-driven multi-agent execution: Coordinates specialized domain agents,
+        anomaly models, threat intelligence, composite behavior, and downstream RCA/SOAR.
+        Enforces strict per-event routing:
+        - No attack = no fabricated detection.
+        - No relevant event = no unnecessary agent execution.
+        - Relevant attack = corresponding agent activates.
+        - Uninvolved agents remain strictly IDLE.
         """
         from app.services.broadcaster import broadcaster
+        from app.services.threat_intel_service import lookup_indicator
+        from app.agents.correlation_agent import SPECIALIZED_DETECTION_AGENTS
+        from datetime import timedelta
+        from app.services.time_utils import ensure_utc
 
         batch_id = f"EVT-TRIGGER-{uuid.uuid4().hex[:6].upper()}"
         agent_results = []
         
-        # Load related recent events for context
+        # Load related recent events for entity multi-event context
         recent_events = self.db.query(SecurityEvent).filter(
             (SecurityEvent.source_ip == event.source_ip) |
             (SecurityEvent.username == event.username) |
             (SecurityEvent.host == event.host)
-        ).order_by(SecurityEvent.timestamp.desc()).limit(20).all()
+        ).order_by(SecurityEvent.timestamp.desc()).limit(25).all()
 
         shared_context = {
             "batch_id": batch_id,
@@ -169,38 +263,59 @@ class MultiAgentSOCEngine:
             "summary": f"Selective real-time pipeline triggered by event {event.event_id} ({event.event_type})"
         }
 
-        # 1. Determine Domain Agent based on event type
+        # 1. Determine Specialized Detection Agents to run strictly based on incoming event domain
         domain_agents = []
+        
+        # Authentication Agent: ONLY for authentication events
         if event.event_type == "authentication":
             domain_agents.append(AuthenticationAgent)
-        elif event.event_type == "network_connection":
+
+        # Network Monitoring Agent: ONLY for network connections / network traffic
+        if event.event_type in ["network_connection", "network_traffic", "network"]:
             domain_agents.append(NetworkMonitoringAgent)
-        elif event.event_type in ["process_execution", "file_access", "privilege_escalation"]:
+
+        # Endpoint Agent: ONLY for host/process/privilege/file events
+        if event.event_type in ["process_execution", "file_access", "privilege_escalation"]:
             domain_agents.append(EndpointAgent)
 
-        # 2. Anomaly agent if ML finding or notable score
-        if any(f.detection_method == "ANOMALY_DETECTION" for f in (findings or [])):
-            domain_agents.append(AnomalyDetectionAgent)
-
-        # 3. Threat Intel agent if external observable exists (source or destination IP)
-        has_external_ip = (
-            (event.source_ip and not any(event.source_ip.startswith(p) for p in ["127.", "10.", "192.168.", "172.16."]))
-            or (event.destination_ip and not any(event.destination_ip.startswith(p) for p in ["127.", "10.", "192.168.", "172.16."]))
-        )
-        if has_external_ip:
+        # Threat Intelligence Agent: runs when event IPs match known indicators or require CTI enrichment
+        has_ti_hit = False
+        for ip in [event.source_ip, event.destination_ip]:
+            if ip and ip not in ["127.0.0.1", "localhost", "0.0.0.0"]:
+                ti_lookup = lookup_indicator(self.db, ip)
+                if ti_lookup and ti_lookup.found and ti_lookup.risk_level in ["MALICIOUS", "SUSPICIOUS"]:
+                    has_ti_hit = True
+                    break
+        if has_ti_hit:
             domain_agents.append(ThreatIntelligenceAgent)
 
-        # 4. Malicious Behaviour agent if multi-stage or composite pattern observed
-        all_types = {e.event_type for e in (recent_events or [event])}
-        if len(all_types) >= 2 and any(t in all_types for t in ["privilege_escalation", "file_access", "process_execution"]):
+        # Anomaly Detection Agent: evaluate ML deviation when flagged by detection rules or high-risk outlier
+        has_anom_signal = (
+            any(getattr(f, "detection_method", "") == "ANOMALY_DETECTION" for f in (findings or [])) or
+            (event.severity in ["HIGH", "CRITICAL"] and getattr(event, "raw_payload", None) and any(k in event.raw_payload.lower() for k in ["anomaly", "outlier", "exfiltration", "beacon", "burst"]))
+        )
+        if has_anom_signal:
+            domain_agents.append(AnomalyDetectionAgent)
+
+        # Malicious Behaviour Agent: evaluate behavioral chains across multiple event types for the same entity
+        entity_event_types = {e.event_type for e in (recent_events or [event])}
+        is_multi_stage = (
+            len(entity_event_types) >= 2 and (
+                ("authentication" in entity_event_types and "privilege_escalation" in entity_event_types) or
+                ("network_connection" in entity_event_types and "authentication" in entity_event_types) or
+                ("network_connection" in entity_event_types and "process_execution" in entity_event_types) or
+                ("privilege_escalation" in entity_event_types and "file_access" in entity_event_types)
+            )
+        )
+        if is_multi_stage and event.severity in ["MEDIUM", "HIGH", "CRITICAL"]:
             domain_agents.append(MaliciousBehaviourAgent)
 
-        # Execute selected domain agents
-        for AgentCls in domain_agents:
+        # Execute selected specialized detection agents (deduplicated)
+        for AgentCls in list(dict.fromkeys(domain_agents)):
             agent = AgentCls(self.db)
             broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
                 "name": agent.name,
-                "status": "RUNNING",
+                "status": "DETECTING",
                 "event_id": event.event_id
             })
             res = agent.execute(shared_context)
@@ -212,55 +327,68 @@ class MultiAgentSOCEngine:
                 "findings_count": len(res.get("findings", []))
             })
 
-        from app.models.agent import AgentFinding
-        from app.services.time_utils import utc_isoformat
+        # 2. Correlation Agent evaluates persisted findings within the window
+        # Only invoke correlation if domain agents produced findings OR there are active un-correlated findings
+        new_domain_findings = []
+        for r in agent_results:
+            new_domain_findings.extend(r.get("findings", []))
 
-        # Collect any newly generated AgentFinding instances
-        new_agent_findings = []
-        for res in agent_results:
-            fids = res.get("findings", [])
-            if fids:
-                f_objs = self.db.query(AgentFinding).filter(AgentFinding.finding_id.in_(fids)).all()
-                new_agent_findings.extend(f_objs)
+        should_correlate = bool(new_domain_findings or findings)
+        if not should_correlate:
+            cutoff = datetime.now(timezone.utc) - timedelta(seconds=getattr(settings, "CORRELATION_WINDOW_SECONDS", 900))
+            uncorrelated_count = self.db.query(AgentFinding).filter(
+                AgentFinding.agent_name.in_(SPECIALIZED_DETECTION_AGENTS),
+                AgentFinding.incident_id == None,
+                AgentFinding.created_at >= cutoff
+            ).count()
+            should_correlate = (uncorrelated_count >= 2)
 
-        # Broadcast newly generated individual agent findings to UI
-        for af in new_agent_findings:
-            broadcaster.publish_sync("AGENT_FINDING_RECORDED", {
-                "id": af.id,
-                "finding_id": af.finding_id,
-                "agent_name": af.agent_name,
-                "title": af.title,
-                "severity": af.severity,
-                "confidence": af.confidence,
-                "description": af.description,
-                "incident_id": af.incident_id,
-                "created_at": utc_isoformat(af.created_at)
+        created_inc_ids = []
+        updated_inc_ids = []
+
+        if should_correlate:
+            corr_agent = CorrelationAgent(self.db)
+            corr_context = dict(shared_context)
+            corr_context["window_seconds"] = getattr(settings, "CORRELATION_WINDOW_SECONDS", 900)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": corr_agent.name,
+                "status": "RUNNING",
+                "event_id": event.event_id
+            })
+            corr_res = corr_agent.execute(corr_context)
+            agent_results.append(corr_res)
+            broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                "name": corr_agent.name,
+                "status": corr_res["status"],
+                "duration_ms": corr_res.get("duration_ms", 0),
+                "findings_count": len(corr_res.get("findings", []))
             })
 
-        # 4. Correlation Agent evaluates persisted findings within the 900s window
-        corr_agent = CorrelationAgent(self.db)
-        corr_context = dict(shared_context)
-        corr_context["window_seconds"] = getattr(settings, "CORRELATION_WINDOW_SECONDS", 900)
-        corr_res = corr_agent.execute(corr_context)
-        agent_results.append(corr_res)
+            created_inc_ids = corr_res.get("data", {}).get("incidents_created", [])
+            updated_inc_ids = corr_res.get("data", {}).get("incidents_updated", [])
 
-        created_inc_ids = corr_res.get("data", {}).get("incidents_created", [])
-        updated_inc_ids = corr_res.get("data", {}).get("incidents_updated", [])
         incident_ids = list(set(created_inc_ids + updated_inc_ids))
 
-        # Downstream execution strictly for genuinely established or updated incidents
+        # 3. Downstream execution strictly for genuinely established or updated incidents
         for inc_id in incident_ids:
             downstream_context = dict(shared_context)
             downstream_context["incident_id"] = inc_id
 
-            path_agent = AttackPathAgent(self.db)
-            agent_results.append(path_agent.execute(downstream_context))
-
-            inv_agent = InvestigationAgent(self.db)
-            agent_results.append(inv_agent.execute(downstream_context))
-
-            resp_agent = ResponseAgent(self.db)
-            agent_results.append(resp_agent.execute(downstream_context))
+            for AgentCls in [AttackPathAgent, InvestigationAgent, ResponseAgent]:
+                agent = AgentCls(self.db)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent.name,
+                    "status": "RUNNING",
+                    "incident_id": inc_id
+                })
+                res = agent.execute(downstream_context)
+                agent_results.append(res)
+                broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
+                    "name": agent.name,
+                    "status": res["status"],
+                    "duration_ms": res.get("duration_ms", 0),
+                    "findings_count": len(res.get("findings", []))
+                })
 
             # Recalculate calibrated multi-factor risk score
             inc = self.db.query(Incident).filter(Incident.incident_id == inc_id).first()
@@ -296,9 +424,30 @@ class MultiAgentSOCEngine:
                     "participating_agents": getattr(inc, "participating_agents", [])
                 })
 
+        # 4. Collect and broadcast ALL newly generated findings across ALL executed agents
+        all_new_finding_ids = []
+        for res in agent_results:
+            fids = res.get("findings", [])
+            if fids:
+                all_new_finding_ids.extend(fids)
+
+        if all_new_finding_ids:
+            new_f_objs = self.db.query(AgentFinding).filter(AgentFinding.finding_id.in_(all_new_finding_ids)).all()
+            for af in new_f_objs:
+                broadcaster.publish_sync("AGENT_FINDING_RECORDED", {
+                    "id": af.id,
+                    "finding_id": af.finding_id,
+                    "agent_name": af.agent_name,
+                    "title": af.title,
+                    "severity": af.severity,
+                    "confidence": af.confidence,
+                    "description": af.description,
+                    "incident_id": af.incident_id,
+                    "created_at": utc_isoformat(af.created_at)
+                })
+
         return {
             "batch_id": batch_id,
             "agents_executed": len(agent_results),
             "results": agent_results
         }
-

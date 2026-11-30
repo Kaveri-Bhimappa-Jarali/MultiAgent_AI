@@ -5,14 +5,26 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import uuid
-import numpy as np
-import pandas as pd
+try:
+    import numpy as np
+except (ImportError, Exception):
+    np = None
+
+try:
+    import pandas as pd
+except (ImportError, Exception):
+    pd = None
+
 from datetime import datetime, timezone
 from typing import Dict, Any, Tuple
 from sqlalchemy.orm import Session
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.tree import DecisionTreeClassifier
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, roc_auc_score
+try:
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, roc_auc_score
+    SKLEARN_AVAILABLE = True
+except (ImportError, Exception):
+    SKLEARN_AVAILABLE = False
 
 from app.models.dataset import EvaluationRun
 from ml.preprocessing.acquire_datasets import load_genuine_dataset

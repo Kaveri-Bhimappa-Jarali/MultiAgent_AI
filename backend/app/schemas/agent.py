@@ -40,10 +40,14 @@ class AgentExecutionResponse(UTCBaseModel):
 class AgentStatusItem(UTCBaseModel):
     name: str
     role_description: str
-    status: str  # IDLE, RUNNING, COMPLETED, FAILED
+    status: str  # IDLE, ACTIVE, DETECTING, COMPLETED, ERROR, DISABLED
     last_run_time: Optional[datetime] = None
     total_findings: int = 0
     health: str = "HEALTHY"
+    events_processed: int = 0
+    current_task: Optional[str] = None
+    duration_ms: Optional[int] = 0
+    last_error: Optional[str] = None
 
 class AgentRunRequest(BaseModel):
     agent_name: Optional[str] = None  # None means run all 10 agents

@@ -28,6 +28,7 @@ class MaliciousBehaviourAgent(BaseAgent):
         primary_host = next((h for h in hosts if h), None)
         primary_user = next((u for u in users if u), None)
 
+        # 1. Full Intrusion Kill-Chain: Auth + Privilege + File access
         if has_auth and has_priv and has_file:
             self.record_finding(
                 title="Multi-Stage Attack Chain: Compromise → Escalation → Data Staging",
@@ -52,11 +53,33 @@ class MaliciousBehaviourAgent(BaseAgent):
             )
             composite_findings.append("Full Intrusion Kill-Chain identified")
 
+        # 2. Network Reconnaissance followed by Authentication Abuse
+        elif has_net and has_auth:
+            self.record_finding(
+                title="Multi-Stage Attack Chain: Network Reconnaissance → Credential Access",
+                severity="HIGH",
+                confidence=0.92,
+                description="Observed correlation between network probing/connection activity and subsequent authentication attempts, indicating targeted service exploitation.",
+                evidence={
+                    "event_types": list(event_types),
+                    "target_hosts": list(hosts),
+                    "host": primary_host,
+                    "username": primary_user,
+                    "event_ids": event_ids
+                },
+                recommendations=[
+                    "Block attacking source IP at perimeter firewall",
+                    "Verify SSH / identity gateway rate-limiting policies"
+                ],
+                source_event_ids=event_ids
+            )
+            composite_findings.append("Network-to-Auth sequence observed")
+
+        # 3. Suspicious Network Ingress followed by Process Execution
         elif has_net and has_proc:
-            # Differentiate routine system activity from genuine adversarial ingress
             has_suspicious_net = any(
                 e.severity in ["HIGH", "CRITICAL"] or
-                (e.destination_port and e.destination_port in [4444, 1337, 31337, 8888, 6667]) or
+                (e.destination_port and e.destination_port in [4444, 1337, 31337, 8888, 6667, 80, 22]) or
                 any(k in (e.command_line or "").lower() for k in ["syn flood", "sweep", "scan", "c2", "exploit", "shell", "reverse"])
                 for e in events if e.event_type == "network_connection"
             )
@@ -87,8 +110,36 @@ class MaliciousBehaviourAgent(BaseAgent):
                 )
                 composite_findings.append("Network-to-Execution pivot observed")
 
+        # 4. Multi-Target Credential Stuffing / Password Spray
+        elif has_auth:
+            failed_auths = [
+                e for e in events 
+                if e.event_type == "authentication" and (
+                    e.severity in ["HIGH", "CRITICAL", "MEDIUM"] or "fail" in (e.file_action or "").lower() or "fail" in (e.command_line or "").lower()
+                )
+            ]
+            if len(failed_auths) >= 3 or len(users) >= 2:
+                self.record_finding(
+                    title="Coordinated Credential Stuffing / Password Spray Campaign",
+                    severity="HIGH",
+                    confidence=0.91,
+                    description=f"Behavioral pattern indicates automated credential guessing campaign targeting identities: {list(users)}.",
+                    evidence={
+                        "failed_attempt_count": len(failed_auths),
+                        "targeted_users": list(users),
+                        "host": primary_host,
+                        "event_ids": [e.event_id for e in failed_auths]
+                    },
+                    recommendations=[
+                        "Enforce temporary account lockouts or CAPTCHA gating",
+                        "Audit source IP reputation across perimeter threat feeds"
+                    ],
+                    source_event_ids=[e.event_id for e in failed_auths]
+                )
+                composite_findings.append("Credential stuffing campaign observed")
+
         return {
-            "distinct_event_types": list(event_types),
-            "composite_patterns_detected": len(composite_findings),
-            "summary": composite_findings
+            "events_analyzed": len(events),
+            "findings_count": len(self.findings),
+            "composite_patterns_identified": composite_findings
         }

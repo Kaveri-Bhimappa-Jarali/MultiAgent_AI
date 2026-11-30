@@ -19,7 +19,7 @@ from app.models.event import SecurityEvent
 from app.models.incident import Incident
 from app.models.response import ResponseAction, VerificationResult
 from app.models.detection import DetectionFinding
-from app.models.agent import AgentExecution
+from app.models.agent import AgentExecution, AgentFinding
 from app.agents.orchestrator import AGENT_REGISTRY
 from app.services.time_utils import utc_isoformat, format_ist
 from app.services.vm_service import get_lab_nodes_status
@@ -118,7 +118,8 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
     agent_health = []
     for name in AGENT_REGISTRY.keys():
         last_exec = db.query(AgentExecution).filter(AgentExecution.agent_name == name).order_by(AgentExecution.start_time.desc()).first()
-        findings_count = last_exec.findings_count if last_exec else 0
+        total_findings = db.query(AgentFinding).filter(AgentFinding.agent_name == name).count()
+        findings_count = total_findings
         agent_health.append(AgentHealthCard(
             name=name,
             status=last_exec.status if last_exec else "IDLE",

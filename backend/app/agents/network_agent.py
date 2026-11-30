@@ -16,6 +16,7 @@ class NetworkMonitoringAgent(BaseAgent):
 
         findings_summary = []
         scanned_ips = {}
+        target_counts = {}
         c2_connections = []
         ml_detections = []
 
@@ -23,6 +24,7 @@ class NetworkMonitoringAgent(BaseAgent):
             src = e.source_ip or "unknown"
             dst_port = e.destination_port
             scanned_ips.setdefault(src, set())
+            target_counts.setdefault(src, []).append(e)
             if dst_port:
                 scanned_ips[src].add(dst_port)
 
@@ -44,7 +46,7 @@ class NetworkMonitoringAgent(BaseAgent):
                 if ml_res.get("ml_evaluated") and ml_res.get("is_malicious") and ml_res.get("attack_probability", 0) >= 0.60:
                     ml_detections.append((e, ml_res))
 
-        # Check port diversity per source IP
+        # Check port diversity per source IP (Port Scan / Sweep)
         for src, ports in scanned_ips.items():
             if len(ports) >= 3:
                 sweep_evts = [e for e in network_events if (e.source_ip or "unknown") == src and e.destination_port in ports]
@@ -67,6 +69,34 @@ class NetworkMonitoringAgent(BaseAgent):
                     source_event_ids=sweep_event_ids
                 )
                 findings_summary.append(f"Port sweep detected from {src}")
+
+        # Check volumetric connection bursts per source IP (HTTP/TCP Flood, Traffic Burst)
+        for src, evts in target_counts.items():
+            if len(evts) >= 5 and src not in ["unknown", "127.0.0.1", "localhost"]:
+                # If not already flagged as port sweep with many ports
+                ports = scanned_ips.get(src, set())
+                if len(ports) < 3:
+                    burst_eids = [e.event_id for e in evts]
+                    target_host = next((e.host or e.destination_ip for e in evts if (e.host or e.destination_ip)), "Target Service")
+                    common_port = next((e.destination_port for e in evts if e.destination_port), 80)
+                    self.record_finding(
+                        title=f"Volumetric Network Traffic Burst from {src} to Port {common_port}",
+                        severity="HIGH" if len(evts) >= 15 else "MEDIUM",
+                        confidence=0.89,
+                        description=f"Source host {src} transmitted {len(evts)} high-frequency connection flows to {target_host} on port {common_port}, indicating volumetric exhaustion or flood attempt.",
+                        evidence={
+                            "source_ip": src,
+                            "destination_port": common_port,
+                            "connection_count": len(evts),
+                            "event_ids": burst_eids
+                        },
+                        recommendations=[
+                            f"Apply rate-limiting / connection throttling for source IP {src}",
+                            "Inspect web server / perimeter service for potential resource exhaustion"
+                        ],
+                        source_event_ids=burst_eids
+                    )
+                    findings_summary.append(f"Volumetric connection burst from {src}")
 
         if c2_connections:
             for c2_evt, c2_desc in c2_connections:
