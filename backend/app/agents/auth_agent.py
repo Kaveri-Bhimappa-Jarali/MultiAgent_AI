@@ -24,10 +24,22 @@ class AuthenticationAgent(BaseAgent):
         findings_count = 0
         # 1. Check brute force bursts per IP
         for ip, ip_evts in ip_attempts.items():
-            failed = [
-                e for e in ip_evts 
-                if e.severity in ["MEDIUM", "HIGH", "CRITICAL"] or "fail" in (e.file_action or "").lower() or "fail" in (e.command_line or "").lower()
-            ]
+            failed = []
+            for e in ip_evts:
+                action_l = (e.file_action or "").lower()
+                cmd_l = (e.command_line or "").lower()
+                is_success = (
+                    action_l in ["success", "success_post_burst", "accepted"]
+                    or "accepted password" in cmd_l
+                    or "successful" in cmd_l
+                )
+                is_explicit_fail = (
+                    "fail" in action_l
+                    or "fail" in cmd_l
+                    or "invalid user" in cmd_l
+                )
+                if is_explicit_fail or (not is_success and e.severity in ["MEDIUM", "HIGH", "CRITICAL"]):
+                    failed.append(e)
             if len(failed) >= 3:
                 targeted_users = list({e.username for e in failed if e.username})
                 failed_event_ids = [e.event_id for e in failed]

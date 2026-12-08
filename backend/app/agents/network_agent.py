@@ -17,6 +17,7 @@ class NetworkMonitoringAgent(BaseAgent):
         findings_summary = []
         scanned_ips = {}
         target_counts = {}
+        ddos_targets = {}
         c2_connections = []
         ml_detections = []
 
@@ -27,6 +28,8 @@ class NetworkMonitoringAgent(BaseAgent):
             target_counts.setdefault(src, []).append(e)
             if dst_port:
                 scanned_ips[src].add(dst_port)
+            dst_key = (e.destination_ip or e.host or "unknown", dst_port or 0, (e.protocol or "TCP").upper())
+            ddos_targets.setdefault(dst_key, []).append(e)
 
             # Dynamic CTI verification without hardcoded IPs
             dest_ip = e.destination_ip
@@ -97,6 +100,41 @@ class NetworkMonitoringAgent(BaseAgent):
                         source_event_ids=burst_eids
                     )
                     findings_summary.append(f"Volumetric connection burst from {src}")
+
+        # Check Distributed Denial-of-Service (DDoS) floods across multiple source IPs targeting same destination/port
+        for (dst_target, dst_port, proto), evts in ddos_targets.items():
+            distinct_sources = {e.source_ip for e in evts if e.source_ip and e.source_ip not in ["unknown", "127.0.0.1", "localhost"]}
+            has_ddos_markers = any(
+                any(k in ((e.command_line or "") + " " + (e.raw_payload or "")).lower() for k in ["ddos", "flood", "amplification", "reflection"])
+                for e in evts
+            )
+            if len(distinct_sources) >= 3 and (len(evts) >= 4 or has_ddos_markers):
+                ddos_eids = [e.event_id for e in evts]
+                is_crit = any((e.severity or "").upper() == "CRITICAL" for e in evts) or len(evts) >= 6
+                self.record_finding(
+                    title=f"Distributed Denial-of-Service (DDoS) {proto} Flood Targeting {dst_target}:{dst_port}",
+                    severity="CRITICAL" if is_crit else "HIGH",
+                    confidence=0.95,
+                    description=(
+                        f"Detected {len(evts)} coordinated {proto} flood events from {len(distinct_sources)} distinct source IPs "
+                        f"targeting {dst_target} on port {dst_port}."
+                    ),
+                    evidence={
+                        "destination_ip": next((e.destination_ip for e in evts if e.destination_ip), dst_target),
+                        "destination_port": dst_port,
+                        "protocol": proto,
+                        "host": next((e.host for e in evts if e.host), None),
+                        "distinct_source_count": len(distinct_sources),
+                        "source_ips": sorted(list(distinct_sources))[:15],
+                        "event_ids": ddos_eids
+                    },
+                    recommendations=[
+                        f"Enable upstream DDoS scrubbing and SYN/UDP rate-limiting on port {dst_port}",
+                        "Apply geo/botnet ingress filtering for participating flood source IPs"
+                    ],
+                    source_event_ids=ddos_eids
+                )
+                findings_summary.append(f"DDoS {proto} flood detected against {dst_target}:{dst_port}")
 
         if c2_connections:
             for c2_evt, c2_desc in c2_connections:

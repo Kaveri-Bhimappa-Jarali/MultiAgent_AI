@@ -232,8 +232,52 @@ def analyze_threat_findings(
         (risk_score >= auto_contain_threshold)
     )
 
-    action_id = f"ACT-LLM-{uuid.uuid4().hex[:6].upper()}"
     inc_id = incident.incident_id if incident else (f"INC-{datetime.now(timezone.utc).strftime('%Y%m')}-TEMP")
+
+    existing_action = None
+    if incident is not None:
+        existing_action = (
+            db.query(ResponseAction)
+            .filter(
+                ResponseAction.incident_id == inc_id,
+                ResponseAction.action_type == action_type,
+                ResponseAction.target_value == target_value,
+            )
+            .first()
+        )
+
+    if existing_action is not None:
+        response_action = existing_action
+        action_id = existing_action.action_id
+        if should_auto_execute and existing_action.status in ["PENDING_APPROVAL", "RECOMMENDED"]:
+            existing_action.status = "EXECUTED"
+            existing_action.is_dry_run = False
+            existing_action.requires_approval = False
+            existing_action.approved_by = "Autonomous SOAR Agent (LLM-Gated)"
+            existing_action.approved_at = datetime.now(timezone.utc)
+            existing_action.execution_result = {
+                "mode": "AUTONOMOUS_CONTAINMENT",
+                "enforced_by": "Autonomous SOAR Engine",
+                "confidence": confidence,
+                "severity": severity,
+                "reason": llm_verdict.get("summary"),
+                "dispatched_at": datetime.now(timezone.utc).isoformat()
+            }
+            db.commit()
+
+        if existing_action.status == "EXECUTED":
+            llm_verdict["response_status"] = "AUTONOMOUSLY_CONTAINED"
+            llm_verdict["action_taken"] = f"AUTO_EXECUTED: {action_type} on {target_value}"
+        else:
+            llm_verdict["response_status"] = "AWAITING_ANALYST_APPROVAL"
+            llm_verdict["action_taken"] = f"PENDING_APPROVAL: {action_type} on {target_value} (Allow/Deny)"
+
+        llm_verdict["action_id"] = action_id
+        llm_verdict["action_type"] = action_type
+        llm_verdict["target_value"] = target_value
+        return llm_verdict
+
+    action_id = f"ACT-LLM-{uuid.uuid4().hex[:6].upper()}"
 
     response_action = ResponseAction(
         action_id=action_id,

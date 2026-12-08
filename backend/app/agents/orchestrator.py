@@ -243,17 +243,90 @@ class MultiAgentSOCEngine:
         from app.services.threat_intel_service import lookup_indicator
         from app.agents.correlation_agent import SPECIALIZED_DETECTION_AGENTS
         from datetime import timedelta
+        from sqlalchemy import or_
         from app.services.time_utils import ensure_utc
 
         batch_id = f"EVT-TRIGGER-{uuid.uuid4().hex[:6].upper()}"
         agent_results = []
-        
-        # Load related recent events for entity multi-event context
-        recent_events = self.db.query(SecurityEvent).filter(
-            (SecurityEvent.source_ip == event.source_ip) |
-            (SecurityEvent.username == event.username) |
-            (SecurityEvent.host == event.host)
-        ).order_by(SecurityEvent.timestamp.desc()).limit(25).all()
+
+        NETWORK_TYPES = {"network_connection", "network_traffic", "network"}
+        ENDPOINT_TYPES = {"process_execution", "file_access", "privilege_escalation"}
+
+        # Load recent events within the correlation window using only non-empty entity filters
+        # (prevents SQL `col IS NULL` cross-contamination across unrelated attacks)
+        window_seconds = getattr(settings, "CORRELATION_WINDOW_SECONDS", 900)
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+        entity_filters = []
+        if event.source_ip:
+            entity_filters.append(SecurityEvent.source_ip == event.source_ip)
+        if event.username:
+            entity_filters.append(SecurityEvent.username == event.username)
+        if event.host:
+            entity_filters.append(SecurityEvent.host == event.host)
+        if event.event_type in NETWORK_TYPES and event.destination_ip:
+            entity_filters.append(SecurityEvent.destination_ip == event.destination_ip)
+
+        if entity_filters:
+            candidate_events = (
+                self.db.query(SecurityEvent)
+                .filter(or_(*entity_filters), SecurityEvent.timestamp >= cutoff)
+                .order_by(SecurityEvent.timestamp.desc())
+                .limit(50)
+                .all()
+            )
+        else:
+            candidate_events = [event]
+
+        # Scope recent_events strictly to the same attack/session context so unrelated
+        # attacks hitting the same host (e.g. portscan vs brute_force vs ransomware) never mix.
+        recent_events: List[SecurityEvent] = []
+        seen_ids = set()
+        for ce in [event] + candidate_events:
+            if ce.event_id in seen_ids:
+                continue
+            if ce.event_id == event.event_id:
+                recent_events.append(ce)
+                seen_ids.add(ce.event_id)
+                continue
+
+            same_src = bool(event.source_ip and ce.source_ip == event.source_ip)
+            diff_src = bool(event.source_ip and ce.source_ip and ce.source_ip != event.source_ip)
+            same_user = bool(event.username and ce.username == event.username)
+            same_dst_net = bool(
+                event.event_type in NETWORK_TYPES
+                and ce.event_type in NETWORK_TYPES
+                and event.destination_ip
+                and ce.destination_ip == event.destination_ip
+            )
+            both_local_endpoint = bool(
+                event.event_type in ENDPOINT_TYPES
+                and ce.event_type in ENDPOINT_TYPES
+                and not event.source_ip
+                and not ce.source_ip
+                and event.host
+                and ce.host == event.host
+            )
+            local_post_auth_chain = bool(
+                (not event.source_ip and event.event_type in ENDPOINT_TYPES and ce.event_type == "authentication" and (ce.file_action or "").upper() != "FAILED")
+                or (event.event_type == "authentication" and (event.file_action or "").upper() != "FAILED" and not ce.source_ip and ce.event_type in ENDPOINT_TYPES)
+            ) and bool(same_user or (event.host and ce.host == event.host))
+            net_to_local_exfil = bool(
+                (event.event_type in NETWORK_TYPES and ce.event_type in ENDPOINT_TYPES and same_user)
+                or (event.event_type in ENDPOINT_TYPES and ce.event_type in NETWORK_TYPES and same_user)
+            )
+
+            if diff_src and not same_dst_net and not same_user:
+                continue
+
+            if same_src or same_dst_net or both_local_endpoint or local_post_auth_chain or net_to_local_exfil:
+                recent_events.append(ce)
+                seen_ids.add(ce.event_id)
+            elif same_user and not (not event.source_ip and ce.event_type == "authentication" and (ce.file_action or "").upper() == "FAILED"):
+                recent_events.append(ce)
+                seen_ids.add(ce.event_id)
+            elif event.event_type == ce.event_type and event.host and ce.host == event.host and not diff_src and not (event.source_ip or ce.source_ip):
+                recent_events.append(ce)
+                seen_ids.add(ce.event_id)
 
         shared_context = {
             "batch_id": batch_id,
@@ -271,11 +344,11 @@ class MultiAgentSOCEngine:
             domain_agents.append(AuthenticationAgent)
 
         # Network Monitoring Agent: ONLY for network connections / network traffic
-        if event.event_type in ["network_connection", "network_traffic", "network"]:
+        if event.event_type in NETWORK_TYPES:
             domain_agents.append(NetworkMonitoringAgent)
 
         # Endpoint Agent: ONLY for host/process/privilege/file events
-        if event.event_type in ["process_execution", "file_access", "privilege_escalation"]:
+        if event.event_type in ENDPOINT_TYPES:
             domain_agents.append(EndpointAgent)
 
         # Threat Intelligence Agent: runs when event IPs match known indicators or require CTI enrichment
@@ -297,28 +370,41 @@ class MultiAgentSOCEngine:
         if has_anom_signal:
             domain_agents.append(AnomalyDetectionAgent)
 
-        # Malicious Behaviour Agent: evaluate behavioral chains across multiple event types for the same entity
+        # Malicious Behaviour Agent: evaluate behavioral chains across multiple event types for the same attack context
         entity_event_types = {e.event_type for e in (recent_events or [event])}
+        has_ransomware_chain_signals = (
+            "process_execution" in entity_event_types
+            and "file_access" in entity_event_types
+            and any(
+                (e.file_action or "").upper() in ["ENCRYPT", "INHIBIT_SYSTEM_RECOVERY"]
+                or any(k in (e.command_line or "").lower() for k in ["openssl enc", "vssadmin", "vgremove", "ransom"])
+                for e in (recent_events or [event])
+            )
+        )
         is_multi_stage = (
             len(entity_event_types) >= 2 and (
                 ("authentication" in entity_event_types and "privilege_escalation" in entity_event_types) or
                 ("network_connection" in entity_event_types and "authentication" in entity_event_types) or
                 ("network_connection" in entity_event_types and "process_execution" in entity_event_types) or
-                ("privilege_escalation" in entity_event_types and "file_access" in entity_event_types)
+                ("privilege_escalation" in entity_event_types and "file_access" in entity_event_types) or
+                has_ransomware_chain_signals
             )
         )
         if is_multi_stage and event.severity in ["MEDIUM", "HIGH", "CRITICAL"]:
             domain_agents.append(MaliciousBehaviourAgent)
 
-        # Execute selected specialized detection agents (deduplicated)
+        # Execute selected specialized detection agents (deduplicated), each with appropriately scoped events
         for AgentCls in list(dict.fromkeys(domain_agents)):
             agent = AgentCls(self.db)
+            agent_context = dict(shared_context)
+            if AgentCls in (ThreatIntelligenceAgent, AnomalyDetectionAgent):
+                agent_context["events"] = [event]
             broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
                 "name": agent.name,
                 "status": "DETECTING",
                 "event_id": event.event_id
             })
-            res = agent.execute(shared_context)
+            res = agent.execute(agent_context)
             agent_results.append(res)
             broadcaster.publish_sync("AGENT_STATUS_CHANGED", {
                 "name": agent.name,

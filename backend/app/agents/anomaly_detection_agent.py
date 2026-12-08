@@ -26,6 +26,7 @@ class AnomalyDetectionAgent(BaseAgent):
                     "score": score,
                     "indicators": indicators or ["Multivariate anomaly flagged by Isolation Forest estimator"],
                     "host": evt.host,
+                    "source_ip": evt.source_ip,
                     "user": evt.username,
                     "event_type": evt.event_type
                 })
@@ -43,6 +44,7 @@ class AnomalyDetectionAgent(BaseAgent):
                     "model_version": anomaly_engine.model_version,
                     "indicators": top_anomaly["indicators"],
                     "host": top_anomaly["host"],
+                    "source_ip": top_anomaly["source_ip"],
                     "username": top_anomaly["user"],
                     "total_anomalous_events": len(anomalies_detected),
                     "top_anomalous_event_id": top_anomaly["event_id"],

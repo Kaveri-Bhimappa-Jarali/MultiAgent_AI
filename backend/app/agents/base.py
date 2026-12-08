@@ -1,9 +1,11 @@
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from app.models.agent import AgentExecution, AgentFinding
+from app.services.time_utils import ensure_utc
+from app.config import settings
 
 class BaseAgent:
     name: str = "BaseAgent"
@@ -136,27 +138,74 @@ class BaseAgent:
                 self.log("INFO", f"Updated existing finding {existing.finding_id} for incident {assoc_incident_id}")
                 return existing
 
-        # 2. Deduplication for domain agents evaluating the same source events
+        # 2. Deduplication for domain agents evaluating the same ongoing attack / source events
+        window_seconds = getattr(settings, "CORRELATION_WINDOW_SECONDS", 900)
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+        sev_rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
+
+        def _merge_into(cand: AgentFinding) -> AgentFinding:
+            cand.run_id = self.run_id
+            if sev_rank.get(severity.upper(), 0) >= sev_rank.get((cand.severity or "INFO").upper(), 0):
+                cand.severity = severity.upper()
+                cand.title = title
+            cand.confidence = max(float(cand.confidence or 0.0), float(confidence))
+            cand.description = description
+            merged_eids = sorted(list({str(x).strip() for x in ((cand.source_event_ids or []) + normalized_event_ids) if x and str(x).strip()}))
+            cand.source_event_ids = merged_eids
+            if isinstance(evidence, dict):
+                merged_ev = dict(evidence)
+                if "event_ids" in merged_ev:
+                    merged_ev["event_ids"] = merged_eids
+                cand.evidence = merged_ev
+            cand.recommendations = recommendations
+            if assoc_incident_id and not cand.incident_id:
+                cand.incident_id = assoc_incident_id
+            self.db.commit()
+            self.findings.append(cand)
+            self.log("INFO", f"Idempotent match: updated existing finding {cand.finding_id}")
+            return cand
+
         if normalized_event_ids:
-            candidates = self.db.query(AgentFinding).filter(
-                AgentFinding.agent_name == self.name,
-                AgentFinding.title == title
-            ).all()
-            for cand in candidates:
+            recent_same_agent = (
+                self.db.query(AgentFinding)
+                .filter(AgentFinding.agent_name == self.name)
+                .order_by(AgentFinding.created_at.desc())
+                .limit(50)
+                .all()
+            )
+            ev_dict = evidence if isinstance(evidence, dict) else {}
+            ev_ip = ev_dict.get("source_ip") or ev_dict.get("indicator") or ev_dict.get("destination_ip")
+            ev_host = ev_dict.get("host")
+
+            for cand in recent_same_agent:
                 cand_eids = sorted(list({str(x).strip() for x in (cand.source_event_ids or []) if x}))
-                if cand_eids == normalized_event_ids:
-                    cand.run_id = self.run_id
-                    cand.severity = severity.upper()
-                    cand.confidence = confidence
-                    cand.description = description
-                    cand.evidence = evidence
-                    cand.recommendations = recommendations
-                    if assoc_incident_id and not cand.incident_id:
-                        cand.incident_id = assoc_incident_id
-                    self.db.commit()
-                    self.findings.append(cand)
-                    self.log("INFO", f"Idempotent match: reused existing finding {cand.finding_id}")
-                    return cand
+                if cand.title == title and cand_eids == normalized_event_ids:
+                    return _merge_into(cand)
+
+                # Within active correlation window, aggregate ongoing attack findings for the same target/title
+                if cand.created_at and ensure_utc(cand.created_at) >= cutoff:
+                    cand_ev = cand.evidence if isinstance(cand.evidence, dict) else {}
+                    cand_ip = cand_ev.get("source_ip") or cand_ev.get("indicator") or cand_ev.get("destination_ip")
+                    cand_host = cand_ev.get("host")
+
+                    same_title_same_scope = (
+                        cand.title == title
+                        and (
+                            (ev_ip and cand_ip == ev_ip)
+                            or (ev_host and cand_host == ev_host)
+                            or bool(set(cand_eids) & set(normalized_event_ids))
+                        )
+                    )
+                    same_anomaly_scope = (
+                        self.name == "Anomaly Detection Agent"
+                        and cand.title.startswith("Statistical Behavioral Outlier Detected")
+                        and title.startswith("Statistical Behavioral Outlier Detected")
+                        and (ev_ip or ev_host)
+                        and cand_ip == ev_ip
+                        and cand_host == ev_host
+                    )
+                    if same_title_same_scope or same_anomaly_scope:
+                        return _merge_into(cand)
 
         finding = AgentFinding(
             finding_id=fid,

@@ -19,12 +19,17 @@ class EndpointAgent(BaseAgent):
                 proc = (e.process_name or "").lower()
                 cmd = (e.command_line or "").lower()
                 
-                if "vssadmin" in proc or "delete shadows" in cmd:
+                if (
+                    "vssadmin" in proc
+                    or "delete shadows" in cmd
+                    or "vgremove" in cmd
+                    or (e.file_action or "").upper() == "INHIBIT_SYSTEM_RECOVERY"
+                ):
                     self.record_finding(
                         title=f"Inhibition of System Recovery (Shadow Copy Deletion) on {e.host}",
                         severity="CRITICAL",
                         confidence=0.98,
-                        description=f"Host {e.host} executed destructive command '{e.command_line}' targeting volume shadow backup copies.",
+                        description=f"Host {e.host} executed destructive command '{e.command_line}' targeting system/backup recovery.",
                         evidence={
                             "host": e.host,
                             "process_name": e.process_name,
@@ -82,7 +87,7 @@ class EndpointAgent(BaseAgent):
                         source_event_ids=[e.event_id]
                     )
                     findings_count += 1
-                elif any(k in cmd for k in ["curl http", "wget http", "chmod +x /tmp", "chmod 777 /tmp"]):
+                elif any(k in cmd for k in ["curl http", "curl https", "wget ", "chmod +x /tmp", "chmod 777 /tmp"]):
                     self.record_finding(
                         title=f"Ingress Tool Transfer / Suspicious Staging on {e.host}",
                         severity="HIGH",
@@ -146,10 +151,56 @@ class EndpointAgent(BaseAgent):
                 )
                 findings_count += 1
 
-            # 3. File staging check
+            # 3. File staging / encryption / ransom note check
             elif e.event_type == "file_access":
                 fpath = (e.file_path or "").lower()
-                if any(p in fpath for p in ["sam", "shadow", "backup.sql", "passwords", "secret", "exfil", "tar.gz"]):
+                faction = (e.file_action or "").upper()
+                cmd_l = (e.command_line or "").lower()
+                if faction == "ENCRYPT" or "openssl enc" in cmd_l:
+                    self.record_finding(
+                        title=f"Ransomware Mass File Encryption Activity on {e.host}",
+                        severity="CRITICAL",
+                        confidence=0.97,
+                        description=f"Account '{e.username}' executed unauthorized file encryption on host {e.host}: '{e.command_line or e.file_path}'.",
+                        evidence={
+                            "host": e.host,
+                            "user": e.username,
+                            "username": e.username,
+                            "file_path": e.file_path,
+                            "action": e.file_action,
+                            "mitre_technique": "T1486",
+                            "event_ids": [e.event_id]
+                        },
+                        recommendations=[
+                            f"Immediately isolate host {e.host} to stop ransomware encryption",
+                            "Terminate active encryption processes and verify backup snapshots"
+                        ],
+                        source_event_ids=[e.event_id]
+                    )
+                    findings_count += 1
+                elif "ransom" in fpath or "readme_ransom" in cmd_l:
+                    self.record_finding(
+                        title=f"Ransomware Extortion Note Dropped on {e.host}",
+                        severity="CRITICAL",
+                        confidence=0.98,
+                        description=f"Ransomware extortion note '{e.file_path or 'README_RANSOM'}' written by '{e.username}' on host {e.host}.",
+                        evidence={
+                            "host": e.host,
+                            "user": e.username,
+                            "username": e.username,
+                            "file_path": e.file_path,
+                            "action": e.file_action,
+                            "mitre_technique": "T1486",
+                            "event_ids": [e.event_id]
+                        },
+                        recommendations=[
+                            f"Isolate host {e.host} immediately and engage incident response",
+                            "Preserve forensic artifacts before remediation"
+                        ],
+                        source_event_ids=[e.event_id]
+                    )
+                    findings_count += 1
+                elif any(p in fpath for p in ["sam", "shadow", "backup.sql", "passwords", "secret", "exfil", "tar.gz"]):
                     self.record_finding(
                         title=f"Sensitive Data Access on {e.host}",
                         severity="HIGH",

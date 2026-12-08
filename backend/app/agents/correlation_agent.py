@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from typing import Dict, Any, List, Set, Optional
 from datetime import datetime, timezone, timedelta
@@ -77,11 +78,17 @@ class CorrelationAgent(BaseAgent):
             hosts: Set[str] = set()
 
             ev = f.evidence if isinstance(f.evidence, dict) else {}
-            # From evidence dict
-            for key in ["source_ip", "destination_ip", "source", "indicator"]:
+            # From evidence dict (validate genuine IP addresses; never treat CTI feed names as IPs)
+            for key in ["source_ip", "destination_ip", "indicator"]:
                 val = ev.get(key)
-                if val and isinstance(val, str) and not any(val.startswith(p) for p in ["127.", "localhost"]):
-                    ips.add(val.strip())
+                if val and isinstance(val, str):
+                    cleaned = val.strip()
+                    try:
+                        ip_obj = ipaddress.ip_address(cleaned)
+                        if not ip_obj.is_loopback and not ip_obj.is_unspecified:
+                            ips.add(cleaned)
+                    except ValueError:
+                        pass
 
             for key in ["username", "user", "compromised_user"]:
                 val = ev.get(key)

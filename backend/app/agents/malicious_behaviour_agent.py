@@ -53,7 +53,38 @@ class MaliciousBehaviourAgent(BaseAgent):
             )
             composite_findings.append("Full Intrusion Kill-Chain identified")
 
-        # 2. Network Reconnaissance followed by Authentication Abuse
+        # 2. Ransomware / Host Impact Kill-Chain: Execution/PrivEsc + File Encryption/Recovery Inhibition
+        elif (has_priv and has_file and not has_auth) or (
+            has_proc and has_file and not has_auth and any(
+                (e.file_action or "").upper() in ["ENCRYPT", "INHIBIT_SYSTEM_RECOVERY"]
+                or any(k in (e.command_line or "").lower() for k in ["openssl enc", "vssadmin", "vgremove", "ransom"])
+                for e in events
+            )
+        ):
+            self.record_finding(
+                title="Multi-Stage Attack Chain: Execution → Privilege Escalation → Ransomware Impact",
+                severity="CRITICAL",
+                confidence=0.96,
+                description=f"Detected coordinated ransomware/impact lifecycle across hosts {list(hosts)} and identities {list(users)} involving execution, privilege escalation, and mass file encryption or recovery inhibition.",
+                evidence={
+                    "stages_detected": ["Execution", "Privilege Escalation", "File Encryption / Impact"],
+                    "associated_hosts": list(hosts),
+                    "associated_users": list(users),
+                    "host": primary_host,
+                    "username": primary_user,
+                    "total_chain_events": len(events),
+                    "event_ids": event_ids
+                },
+                recommendations=[
+                    "Immediately isolate affected endpoints to halt encryption spread",
+                    "Kill unauthorized encryption/locker processes and preserve volatile memory",
+                    "Verify offline backup integrity before restoration"
+                ],
+                source_event_ids=event_ids
+            )
+            composite_findings.append("Ransomware Kill-Chain identified")
+
+        # 3. Network Reconnaissance followed by Authentication Abuse
         elif has_net and has_auth:
             self.record_finding(
                 title="Multi-Stage Attack Chain: Network Reconnaissance → Credential Access",
